@@ -83,6 +83,8 @@ def review(summary, headlines):
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
                 status = r.status
+                final_url = r.geturl()
+                ctype = r.headers.get("Content-Type", "")
                 raw = r.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as he:
             body = he.read().decode("utf-8", "replace")[:300]
@@ -90,7 +92,8 @@ def review(summary, headlines):
         try:
             data = json.loads(raw)
         except json.JSONDecodeError:
-            raise RuntimeError("http %s non-json body: %r" % (status, raw[:300]))
+            raise RuntimeError("http %s ctype=%r final=%r body=%r"
+                               % (status, ctype, final_url, raw[:200]))
         choices = data.get("choices") or [{}]
         content = choices[0].get("message", {}).get("content") or ""
         m = re.search(r"\{.*\}", content, re.S)

@@ -300,6 +300,39 @@ def _apply(line, cache, out):
         out.append("✅ تم إغلاق %s (%s %s) على %.6f — النتيجة: %.2f$" % (
             symbol, market, tf, px, rec["pnl"]))
         return
+    if cmd == "extend":
+        if len(parts) < 4:
+            out.append("❌ /extend يحتاج: السوق، الإطار الزمني، الرمز، عدد الدورات")
+            return
+        market, tf, symbol = parts[1].lower(), parts[2], parts[3].upper()
+        add = 96
+        if len(parts) > 4:
+            try:
+                add = max(1, min(2000, int(parts[4])))
+            except ValueError:
+                out.append("❌ عدد الدورات لازم يكون رقماً")
+                return
+        state = load_state(market)
+        if not state or market not in MARKETS:
+            out.append("❌ سوق غير معروف: %s" % market)
+            return
+        acct = state.get("accounts", {}).get(tf)
+        if not acct:
+            out.append("❌ إطار زمني غير موجود: %s" % tf)
+            return
+        pos = next((p for p in acct.get("positions", [])
+                    if p.get("symbol", "").upper() == symbol), None)
+        if not pos:
+            out.append("❌ لا توجد صفقة مفتوحة على %s في %s" % (symbol, tf))
+            return
+        before = int(pos.get("max_hold") or 0)
+        pos["max_hold"] = before + add
+        _log(state, "extend", "%s %s %s تمديد المدة %d -> %d دورة" % (
+            market, tf, symbol, before, pos["max_hold"]))
+        save_state(market, state)
+        out.append("✅ تم تمديد مدة %s (%s %s): %d → %d دورة (~%d ساعة إضافية على 15 دقيقة للدورة)" % (
+            symbol, market, tf, before, pos["max_hold"], round(add * 15 / 60, 1)))
+        return
     if cmd in ("pause", "resume"):
         if len(parts) < 2:
             out.append("❌ /%s يحتاج اسم السوق" % cmd)
@@ -349,7 +382,7 @@ def control(body_file):
     lines = [ln.strip() for ln in body.splitlines() if ln.strip().startswith("/")]
     out = []
     if not lines:
-        out.append("لم أجد أمراً في الطلب. الأوامر: /pause /resume /reset /close /status")
+        out.append("لم أجد أمراً في الطلب. الأوامر: /pause /resume /reset /close /extend /status")
     cache = {}
     for line in lines[:10]:
         try:

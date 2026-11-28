@@ -164,9 +164,9 @@ function ts(iso) {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
 }
 
-let VAR = "";
+let VAR = "v4";
 function dp(path) { return VAR ? path.replace("data/", "data/" + VAR + "/") : path; }
-function hp(key) { return "#" + (VAR ? VAR + (key === "overview" ? "" : "/" + key) : key); }
+function hp(key) { return "#" + key; }
 const CF_BASE = "https://evo-cfbot.mahmouudelsayd640.workers.dev/dash?market=";
 let __cf = {};
 async function cfDash(m) {
@@ -615,29 +615,22 @@ async function renderTraining() {
   $("#view").innerHTML = `<div class="card" style="font-size:13.5px;line-height:1.7"><b>إزاي الدورة شغالة:</b> كل جينوم غير البطل بيتداول حساب تدريب ورقي منفصل بألف دولار (هنا بس)، ومعاهم 10 جينومات «متغيّرة» لكل إطار (نسخ معدّلة من جينومات البوت: حد دخول وستوب وهدف ومدة مختلفة) لزيادة عدد الصفقات. الأفضل أداءً في التدريب بيتم ترقيته ليبقى البطل. <b>صفحات كريبتو وفوركس في النسخة 4 فيها صفقات البطل فقط (حساب التداول الرئيسي، ورقي)، من غير أي صفقة تدريب.</b> الجدول هنا له إحصائياته المنفصلة (ربح/خسارة وعدد الصفقات)، ومش داخل في رصيد التداول. كله ورقي ولا أوامر حقيقية.</div>${blocks}`;
 }
 
-const VNAMES = {"": "1 · الحالي", v4: "2 · Cloudflare كل دقيقة"};
 function buildNav(view) {
   const nav = document.querySelector("nav");
-  const base = VAR ? "#" + VAR : "";
-  const tabs = [["overview", "نظرة عامة", VAR ? base : "#overview"], ["crypto", "كريبتو", VAR ? base + "/crypto" : "#crypto"],
-                ["forex", "فوركس", VAR ? base + "/forex" : "#forex"]].concat(VAR === "v4" ? [["training", "التدريب", "#v4/training"]] : []).concat([["compare", "مقارنة النسخ", "#compare"]]);
-  const vs = Object.keys(VNAMES).map(k => `<a href="${k ? "#" + k : "#overview"}" class="${k === VAR && view !== "compare" ? "active" : ""}" style="font-size:12px">${VNAMES[k]}</a>`).join("");
-  nav.innerHTML = tabs.map(t => `<a href="${t[2]}" data-tab="${t[0]}" class="${t[0] === view ? "active" : ""}">${t[1]}</a>`).join("")
-    + `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><span class="dim" style="font-size:12px">النسخة:</span>${vs}</div>`;
+  const tabs = [["overview", "نظرة عامة", "#overview"], ["crypto", "كريبتو", "#crypto"], ["forex", "فوركس", "#forex"], ["training", "التدريب", "#training"]];
+  nav.innerHTML = tabs.map(t => `<a href="${t[2]}" data-tab="${t[0]}" class="${t[0] === view ? "active" : ""}">${t[1]}</a>`).join("");
   const t = document.querySelector("header h1 .dim");
-  if (t) t.textContent = "evo-trader · paper trading · " + VNAMES[VAR];
+  if (t) t.textContent = "evo-trader · paper trading · Cloudflare كل دقيقة";
 }
 
 async function route() {
   let raw = (location.hash || "#overview").replace("#", "").split("?")[0];
-  const mm = raw.match(/^(v4)(?:\/(.*))?$/);
-  VAR = mm ? mm[1] : "";
-  if (mm) raw = mm[2] || "overview";
-  const view = (raw === "crypto" || raw === "forex" || raw === "compare" || (raw === "training" && VAR === "v4")) ? raw : "overview";
+  const mm = raw.match(/^v4(?:\/(.*))?$/);
+  if (mm) raw = mm[1] || "overview";
+  const view = (raw === "crypto" || raw === "forex" || raw === "training") ? raw : "overview";
   buildNav(view);
   try {
     if (view === "overview") await renderOverview();
-    else if (view === "compare") await renderCompare();
     else if (view === "training") await renderTraining();
     else await renderMarket(view);
     if (VAR) { document.querySelectorAll("button[onclick*=controlCmd]").forEach(b => b.remove()); document.querySelectorAll("a[href*=\"issues/new\"]").forEach(a => a.remove()); }
@@ -651,4 +644,4 @@ async function route() {
 window.addEventListener("hashchange", route);
 route();
 let __n = 0;
-setInterval(() => { __n++; if (!document.hidden && (VAR === "v4" || __n % 4 === 0)) route(); }, 30000);
+setInterval(() => { __n++; if (!document.hidden && true) route(); }, 30000);

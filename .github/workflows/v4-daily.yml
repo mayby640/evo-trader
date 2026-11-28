@@ -1,0 +1,35 @@
+name: v4-daily
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  models: read
+
+concurrency:
+  group: evo-v4
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: v4 daily LLM review, report and genome feed
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 scripts/v4_daily.py
+      - name: Commit report and feed
+        run: |
+          git config user.name "evo-trader-bot"
+          git config user.email "evo-trader-bot@users.noreply.github.com"
+          git add reports v4 state
+          git diff --cached --quiet || git commit -m "v4 daily report + LLM feed"
+          git pull --rebase -q origin main || true
+          git push || true

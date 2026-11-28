@@ -87,6 +87,30 @@ function fxExitFill(sym, side, mid) { return mid - side * ((FX_SPREAD[sym] || 1.
 const exitFillM = (market, sym, side, q) => market === "forex" ? fxExitFill(sym, side, q.mid) : exitFill(side, q);
 const entryFillM = (market, sym, side, q) => market === "forex" ? fxEntryFill(sym, side, q.mid) : entryFill(side, q);
 
+// ---------- evolution (port of bot/evolution.py + genome.mutate, seeded RNG so it runs inside the Worker) ----------
+const TOOL_DEFAULTS = {ema_trend:{fast:9,slow:21},rsi:{period:14,lo:30,hi:70,mode:"rev"},macd:{fast:12,slow:26,signal:9},bollinger:{period:20,mult:2},stoch:{k:14,d:3},adx:{period:14,min:20},obv:{period:10},roc:{period:10},news:{threshold:2}};
+const PARAM_BOUNDS = {fast:[3,60],slow:[10,200],signal:[2,30],period:[3,60],lo:[10,45],hi:[55,90],mult:[1,3.5],k:[5,30],d:[2,10],min:[10,40],threshold:[1,5]};
+const GBOUNDS = {entry_min:[2,4.5],stop_atr:[1,4],target_atr:[1.5,6],size_pct:[0.04,0.18]};
+const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 3, MIN_TRADES_PROMOTE = 5, PROMOTE_MARGIN = 0.5;
+const LLM_FEED_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/v4/llm-feed.json";
+function mkRng(seed) { let h = 2166136261; for (const ch of String(seed)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return () => { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; return h / 4294967296; }; }
+function fitness(trades) { if (!trades || trades.length < 3) return 0; const rc = trades.slice(-40); let pnl = 0, wins = 0, peak = 0, dd = 0, cum = 0; for (const t of rc) { pnl += t.pnl_pct; if (t.pnl > 0) wins++; cum += t.pnl_pct; peak = Math.max(peak, cum); dd = Math.max(dd, peak - cum); } return pnl - 0.5 * dd + (wins / rc.length) * 1.5; }
+function randomGenome(r, tf, id) { const tools = {}; for (const n of Object.keys(TOOL_DEFAULTS)) if (r() < 0.55) tools[n] = Object.assign({}, TOOL_DEFAULTS[n]);
+  const names = Object.keys(TOOL_DEFAULTS); while (Object.keys(tools).length < MIN_AGREE) { const n = names[Math.floor(r() * names.length)]; if (!tools[n]) tools[n] = Object.assign({}, TOOL_DEFAULTS[n]); }
+  return { id, gen: 0, source: "random", tf, tools, entry_min: rnd(2 + r() * 2, 1), stop_atr: rnd(1 + r() * 2.5, 2), target_atr: rnd(1.5 + r() * 3.5, 2), trail: r() < 0.5, size_pct: rnd(0.05 + r() * 0.1, 3), max_hold: [48, 96, 192, 384][Math.floor(r() * 4)] }; }
+function mutateGenome(g, r, id) { const c = JSON.parse(JSON.stringify(g)); c.id = id; c.gen = (g.gen || 0) + 1; c.source = "mutation"; delete c.variant; delete c.base; const ch = [];
+  const x = r(); const tn = Object.keys(c.tools);
+  if (x < 0.25 && tn.length > MIN_AGREE) { const d = tn[Math.floor(r() * tn.length)]; delete c.tools[d]; ch.push("-" + d); }
+  else if (x < 0.45) { const pool = Object.keys(TOOL_DEFAULTS).filter(t => !c.tools[t]); const a = pool.length ? pool[Math.floor(r() * pool.length)] : "rsi"; c.tools[a] = Object.assign({}, TOOL_DEFAULTS[a]); ch.push("+" + a); }
+  else { const n = tn[Math.floor(r() * tn.length)]; const p = c.tools[n]; const ks = Object.keys(p || {}); if (ks.length) { const k = ks[Math.floor(r() * ks.length)];
+      if (k === "mode") p[k] = p[k] === "rev" ? "mom" : "rev"; else { const [lo, hi] = PARAM_BOUNDS[k] || [1, 100]; const v = p[k], span = (hi - lo) * 0.15, nv = Math.min(hi, Math.max(lo, v + (r() * 2 - 1) * span)); p[k] = Number.isInteger(v) ? Math.round(nv) : rnd(nv, 2); } ch.push(n + "." + k); } }
+  for (const [k, [lo, hi]] of Object.entries(GBOUNDS)) if (r() < 0.25) { const span = (hi - lo) * 0.15; c[k] = rnd(Math.min(hi, Math.max(lo, c[k] + (r() * 2 - 1) * span)), 3); ch.push(k); }
+  if (r() < 0.15) { c.trail = !c.trail; ch.push("trail"); } if (r() < 0.15) { c.max_hold = [48, 96, 192, 384][Math.floor(r() * 4)]; ch.push("max_hold"); }
+  c.changes = ch; return c; }
+function validateLlmGenome(seed, tfs) { try { const tools = {}; for (const [n, p] of Object.entries(seed.tools || {})) { if (!TOOL_DEFAULTS[n] || typeof p !== "object" || !p) continue; const cl = Object.assign({}, TOOL_DEFAULTS[n]); for (const [k, v] of Object.entries(p)) if (k in cl && (typeof v === "number" || typeof v === "string")) { if (typeof cl[k] === "number" && typeof v === "number") { const b = PARAM_BOUNDS[k]; cl[k] = b ? Math.min(b[1], Math.max(b[0], v)) : v; } else if (typeof cl[k] === "string" && (v === "rev" || v === "mom")) cl[k] = v; } tools[n] = cl; }
+  if (Object.keys(tools).length < MIN_AGREE) return null; const g = { tools, source: "llm", gen: 0, trail: !!seed.trail, max_hold: [48, 96, 192, 384].includes(seed.max_hold) ? seed.max_hold : 96, tf: tfs.includes(seed.tf) ? seed.tf : null };
+  for (const [k, [lo, hi]] of Object.entries(GBOUNDS)) g[k] = typeof seed[k] === "number" ? rnd(Math.min(hi, Math.max(lo, seed[k])), 3) : rnd((lo + hi) / 2, 3); return g.tf ? g : null; } catch (e) { return null; } }
+
 // ---------- costs (port of bot/costs.py, crypto) ----------
 function entryFill(side, q) { let { bid, ask, mid } = q; if (!bid || !ask || ask <= bid) { bid = mid * 0.9999; ask = mid * 1.0001; } return (side === 1 ? ask : bid) + side * mid * SLIP_IN / 10000; }
 function exitFill(side, q) { let { bid, ask, mid } = q; if (!bid || !ask || ask <= bid) { bid = mid * 0.9999; ask = mid * 1.0001; } return (side === 1 ? bid : ask) - side * mid * SLIP_OUT / 10000; }
@@ -179,12 +203,43 @@ export class Bot {
     return st;
   }
   async genomes(st, market, now) {
-    if (now - st.meta.genomes_at < 600000 && st.genomes && st.pop) return;
-    const g = await jget(GENOME_URL(market)); const byId = {}; for (const x of g.population) byId[x.id] = x;
-    st.genomes = {}; st.follows = {};
-    for (const [tf, id] of Object.entries(g.champions)) if (byId[id]) { st.genomes[tf] = byId[id]; st.follows[tf] = id; }
-    const cid = new Set(Object.values(g.champions)); st.pop = g.population.filter(x => st.accounts[x.tf] && !cid.has(x.id)).slice(0, 40);
-    st.meta.genomes_at = now; st.dirty = true;
+    if (!st.gpop) { // one-time bootstrap: freeze the population we were following (champions + training genomes + variants) as v4's own
+      const g = await jget(GENOME_URL(market)); const byId = {}; for (const x of g.population) byId[x.id] = x;
+      st.follows = {}; for (const [tf, id] of Object.entries(g.champions)) if (byId[id] && st.accounts[tf]) st.follows[tf] = id;
+      const cid = new Set(Object.values(st.follows)); const pop = g.population.filter(x => st.accounts[x.tf]); st.pop = pop.filter(x => !cid.has(x.id)); st.genomes = {}; for (const [tf, id] of Object.entries(st.follows)) st.genomes[tf] = byId[id];
+      const vs = this.variants(st, market).map(v => Object.assign({}, v, { source: "variant" })); st.gpop = pop.concat(vs.filter(v => !byId[v.id]));
+      st.change_log = st.change_log || []; st.change_log.push({ ts: iso(now), type: "own-population", note: "v4 now owns its population (" + st.gpop.length + " genomes) and evolves independently" });
+      st.meta.evo_at = now; st.meta.genomes_at = now; st.dirty = true; return;
+    }
+    const byId = {}; for (const x of st.gpop) byId[x.id] = x; st.genomes = {};
+    for (const [tf, id] of Object.entries(st.follows || {})) if (byId[id]) st.genomes[tf] = byId[id];
+    const cid = new Set(Object.values(st.follows || {})); st.pop = st.gpop.filter(x => st.accounts[x.tf] && !cid.has(x.id));
+  }
+  // evolution + LLM feed: runs inside the tick every EVOLVE_MS; shadows (training accounts) supply the fitness
+  async evolveStep(st, sh, market, now, nowIso, out) {
+    st.change_log = st.change_log || []; const tfs = Object.keys(st.accounts);
+    // LLM-designed genomes (written by the GitHub Actions LLM review, validated here)
+    try { const f = await jget(LLM_FEED_URL); const m = (f && f[market]) || null; st.meta.llm_seen = st.meta.llm_seen || [];
+      if (m && Array.isArray(m.genomes) && m.ts && !st.meta.llm_seen.includes(m.ts)) { const added = []; for (const sd of m.genomes.slice(0, 3)) { const g = validateLlmGenome(sd, tfs); if (!g) continue; g.id = "l-" + Math.floor(Date.parse(m.ts) / 1000).toString(36) + "-" + added.length; st.gpop.push(g); added.push(g.id); }
+        st.meta.llm_seen.push(m.ts); st.meta.llm_seen = st.meta.llm_seen.slice(-20); st.change_log.push({ ts: nowIso, type: "llm_inject", added, note: String(m.note || "").slice(0, 300) }); st.meta.llm_note = { ts: m.ts, note: String(m.note || "").slice(0, 600), opinion: String(m.opinion || "").slice(0, 900) }; st.dirty = true; } } catch (e) {}
+    if (now - (st.meta.evo_at || 0) < EVOLVE_MS) return;
+    st.meta.evo_at = now; st.dirty = true; st.promotions = st.promotions || [];
+    const r = mkRng(market + now); const events = [];
+    for (const tf of tfs) {
+      const champId = (st.follows || {})[tf]; const members = st.gpop.filter(g => g.tf === tf);
+      const score = g => { if (g.id === champId) { const a = st.accounts[tf]; return { f: fitness(a.closed), n: a.closed.length }; } const s2 = sh[g.id]; return { f: fitness(s2 ? s2.acct.closed : []), n: s2 ? s2.acct.closed.length : 0 }; };
+      const ranked = members.map(g => Object.assign({ g }, score(g))).sort((a, b) => b.f - a.f);
+      const cur = ranked.find(x => x.g.id === champId); const best = ranked.find(x => x.g.id !== champId && x.n >= MIN_TRADES_PROMOTE);
+      if (best && (!cur || best.f > cur.f + PROMOTE_MARGIN)) { st.follows[tf] = best.g.id; events.push("ترقية " + best.g.id + " إلى البطل على " + tf + " بدل " + champId); }
+      // culling + breeding among non-champions: replace the weakest that have evidence (>=3 trades) or are stale, with mutants of the strongest
+      const champNow = st.follows[tf]; const nonCh = ranked.filter(x => x.g.id !== champNow); const survivors = nonCh.slice(0, SURVIVORS_PER_TF).map(x => x.g);
+      const weak = nonCh.slice().reverse().filter(x => x.n >= 3 || (x.g.gen || 0) === 0).slice(0, MAX_REPLACE_PER_TF); const parents = survivors.length ? survivors : [st.gpop.find(g => g.id === champNow)].filter(Boolean);
+      for (let i = 0; i < weak.length && parents.length; i++) { const w = weak[i].g; if (weak[i].f > 0 && weak[i].n >= 8) continue; const id = "e-" + Math.floor(now / 1000).toString(36) + tf + i;
+        const child = i === weak.length - 1 && r() < 0.4 ? randomGenome(r, tf, id) : mutateGenome(parents[Math.floor(r() * parents.length)], r, id); child.tf = tf;
+        st.gpop = st.gpop.filter(g => g.id !== w.id); st.gpop.push(child); events.push("ولّد " + child.id + " (" + (child.changes || ["جديد عشوائي"]).join(",") + ") بدل " + w.id + " على " + tf);
+        if (sh[w.id]) { sh[w.id].retired = true; sh[w.id].dirty = true; } }
+    }
+    st.change_log.push({ ts: nowIso, type: "evolution", events }); st.change_log = st.change_log.slice(-100); st.promotions = st.promotions.slice(-50); out.evolved = events.length;
   }
   // ---- training (shadow) accounts: every non-champion genome trades its own paper account, kept apart from the real-trading state ----
   async loadSh(market) {
@@ -207,7 +262,7 @@ export class Bot {
   }
   syncSh(sh, st, market) {
     const ids = new Set();
-    for (const g of (st.pop || []).concat(this.variants(st, market))) { ids.add(g.id); let s = sh[g.id]; if (!s) s = sh[g.id] = { id: g.id, tf: g.tf, lc: null, acct: { balance: 1000, positions: [], closed: [] } }; s.g = g; s.tf = g.tf; if (s.retired) { s.retired = false; s.dirty = true; } if (!sh[g.id].__n) { sh[g.id].__n = 1; s.dirty = true; } }
+    for (const g of (st.pop || [])) { ids.add(g.id); let s = sh[g.id]; if (!s) s = sh[g.id] = { id: g.id, tf: g.tf, lc: null, acct: { balance: 1000, positions: [], closed: [] } }; s.g = g; s.tf = g.tf; if (s.retired) { s.retired = false; s.dirty = true; } if (!sh[g.id].__n) { sh[g.id].__n = 1; s.dirty = true; } }
     for (const s of Object.values(sh)) if (!ids.has(s.id) && !s.retired) { s.retired = true; s.dirty = true; }
   }
   buildShDash(sh, qs, now, nowIso, market) {
@@ -219,7 +274,7 @@ export class Bot {
       const isCh = Object.values(this.champs || {}).includes(s.id); genomes.push({ id: s.id, tf: s.tf, gen: g.gen || 0, retired: !!s.retired, variant: !!g.variant, base: g.base || null, status: isCh ? "promoted" : (s.retired ? "retired" : "training"), entry_min: g.entry_min, stop_atr: g.stop_atr, target_atr: g.target_atr, max_hold: g.max_hold, size_pct: g.size_pct, trail: !!g.trail, tools: Object.keys(g.tools || {}).sort(), balance: rnd(a.balance, 2), pnl_total: rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2), trades: a.closed.length, wins: w, losses: a.closed.length - w, winrate: a.closed.length ? rnd(w / a.closed.length * 100, 1) : 0, open: a.positions.length, unrealized: rnd(unreal, 2) });
       for (const t of a.closed) ledger.push(Object.assign({ market, genome: s.id, tf: s.tf }, t)); }
     ledger.sort((x, y) => (x.closed || "").localeCompare(y.closed || ""));
-    return { generated: nowIso, market, training: true, champions: this.champs || {}, promotions: this.promos || [], genomes, positions, ledger: ledger.slice(-400) };
+    return { generated: nowIso, market, training: true, evolution: this.evo || [], llm: this.llm || null, next_evolve_at: this.nextEvo ? iso(this.nextEvo) : null, champions: this.champs || {}, promotions: this.promos || [], genomes, positions, ledger: ledger.slice(-400) };
   }
   async saveSh(sh, market) {
     const ent = {}; let newIdx = false; const old = await this.s.storage.get("shidx:" + market);
@@ -300,6 +355,8 @@ export class Bot {
             a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++; s.dirty = true;
           } }
         for (const s of Object.values(sh)) if (s.acct.closed.length > 120) s.acct.closed = s.acct.closed.slice(-120);
+        if (st.gpop) { try { await this.evolveStep(st, sh, market, now, nowIso, out); } catch (e) { out.evo_err = String(e).slice(0, 160); } }
+        this.evo = (st.change_log || []).slice(-30); this.llm = (st.meta || {}).llm_note || null; this.nextEvo = ((st.meta || {}).evo_at || 0) + EVOLVE_MS;
         this.champs = st.follows || {}; this.promos = st.promotions || []; await this.s.storage.put("shdash:" + market, this.buildShDash(sh, qs, now, nowIso, market)); await this.saveSh(sh, market); { const m2 = {}; for (const s2 of Object.values(sh)) if (s2.lc) m2[s2.id] = s2.lc; const str = JSON.stringify(m2); if (str !== lcStr0) await this.s.storage.put("shlc:" + market, m2); }
       } catch (e) { out.sh_err = String(e).slice(0, 160); }
       st.decisions = st.decisions.slice(-200); if (first && open) st.meta.initialised = true;

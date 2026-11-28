@@ -1,1 +1,0 @@
-"""evo-trader bot package."""

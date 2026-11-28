@@ -1,0 +1,221 @@
+// Shared dashboard logic. No tokens, no secrets: it only reads public JSON
+// from this Pages site and builds prefilled GitHub issue links for controls.
+const REPO = "mayby640/evo-trader";
+const MARKET_AR = {crypto: "كريبتو", forex: "فوركس"};
+const TF_ORDER = ["5m", "15m", "1h", "4h", "1d"];
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s === undefined || s === null ? "" : s)
+  .replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+function money(v) {
+  if (v === null || v === undefined) return "—";
+  return Number(v).toLocaleString("en-US", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + "$";
+}
+function signed(v) {
+  if (v === null || v === undefined) return "—";
+  const n = Number(v), cls = n > 0 ? "up" : (n < 0 ? "down" : "dim");
+  return `<span class="${cls}">${n > 0 ? "+" : ""}${money(n)}</span>`;
+}
+function pct(v) { return (v === null || v === undefined) ? "—" : Number(v).toFixed(1) + "%"; }
+function sideTxt(s) {
+  if (s === 1) return '<span class="up">شراء</span>';
+  if (s === -1) return '<span class="down">بيع</span>';
+  return '<span class="dim">لا إشارة</span>';
+}
+function confBar(v) {
+  const n = Math.max(0, Math.min(100, Number(v) || 0));
+  const color = n >= 70 ? "#31c48d" : (n >= 45 ? "#e3b341" : "#6b7793");
+  return `<div class="conf"><div class="bar"><span style="width:${n}%;background:${color}"></span></div>
+    <span style="font-size:12px;color:#93a0bd">${n}%</span></div>`;
+}
+function issueLink(title, body) {
+  return "https://github.com/" + REPO + "/issues/new?labels=control"
+    + "&title=" + encodeURIComponent(title)
+    + "&body=" + encodeURIComponent(body + "\n\n_(طلب من لوحة التحكم)_\n");
+}
+function ts(iso) { return iso ? iso.replace("T", " ").replace("Z", "") : "—"; }
+
+async function getJSON(path) {
+  const r = await fetch(path + "?t=" + Date.now(), {cache: "no-store"});
+  if (!r.ok) throw new Error(path + " " + r.status);
+  return r.json();
+}
+
+function drawChart(el, hist, keys) {
+  const W = 800, H = 200, pad = 28;
+  if (!el) return;
+  if (!hist || !hist.length) {
+    el.innerHTML = `<text x="16" y="100" fill="#93a0bd" font-size="13">لا توجد نقاط بعد — يبدأ المنحنى بعد أول تحديث</text>`;
+    return;
+  }
+  const vals = [];
+  for (const p of hist) for (const k of keys) if (p[k] != null) vals.push(Number(p[k]));
+  if (!vals.length) return;
+  let min = Math.min(...vals), max = Math.max(...vals);
+  if (min === max) { min -= 5; max += 5; }
+  const padY = (max - min) * 0.12; min -= padY; max += padY;
+  const x = i => pad + (W - 2 * pad) * (hist.length === 1 ? 0.5 : i / (hist.length - 1));
+  const y = v => H - pad - (H - 2 * pad) * ((v - min) / (max - min));
+  const colors = {crypto: "#5b8cff", forex: "#31c48d"};
+  let out = `<line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="#26314f"/>
+    <line x1="${pad}" y1="${pad}" x2="${pad}" y2="${H - pad}" stroke="#26314f"/>
+    <text x="${W - pad}" y="${H - 8}" fill="#93a0bd" font-size="11" text-anchor="end">${esc(ts(hist[0].ts))} →</text>
+    <text x="2" y="${pad + 4}" fill="#93a0bd" font-size="11">${Math.round(max)}$</text>
+    <text x="2" y="${H - pad}" fill="#93a0bd" font-size="11">${Math.round(min)}$</text>`;
+  for (const k of keys) {
+    const pts = hist.map((p, i) => (p[k] == null ? null : [x(i), y(Number(p[k]))])).filter(Boolean);
+    if (!pts.length) continue;
+    out += `<polyline fill="none" stroke="${colors[k] || "#5b8cff"}" stroke-width="2" stroke-linejoin="round"
+      points="${pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ")}"/>`;
+    const last = pts[pts.length - 1];
+    out += `<circle cx="${last[0]}" cy="${last[1]}" r="3.5" fill="${colors[k] || "#5b8cff"}"/>`;
+  }
+  el.innerHTML = out;
+}
+
+function marketCard(key, m, startBalance) {
+  if (!m || m.missing) {
+    return `<div class="card"><h2>${MARKET_AR[key]}</h2><div class="dim">لا توجد حالة بعد</div></div>`;
+  }
+  const pnl = m.equity - (startBalance || 1000);
+  return `<div class="card">
+    <h2>${MARKET_AR[key]} <span class="pill ${m.paused ? "off" : "on"}">${m.paused ? "متوقف" : "يعمل"}</span></h2>
+    <div class="big">${money(m.equity)}</div>
+    <div class="dim" style="font-size:12.5px">الرصيد الوهمي الإجمالي · ${signed(pnl)} عن رأس المال</div>
+    <div class="row"><span class="dim">محقق / غير محقق</span><span>${money(m.balance)} / ${signed(m.unrealized)}</span></div>
+    <div class="row"><span class="dim">صفقات مفتوحة</span><span>${m.open_positions}</span></div>
+    <div class="row"><span class="dim">صفقات مغلقة</span><span>${m.trades} (${pct(m.winrate)} ربح)</span></div>
+    <div class="row"><span class="dim">دورات التشغيل</span><span>${m.runs}</span></div>
+    <a class="btn go" href="${key}.html">تفاصيل ${MARKET_AR[key]} ←</a>
+  </div>`;
+}
+
+async function renderOverview() {
+  const latest = await getJSON("data/latest.json");
+  const hist = await getJSON("data/history.json").catch(() => []);
+  $("#gen").textContent = ts(latest.generated) + " UTC";
+  const markets = latest.markets || {};
+  $("#cards").innerHTML = ["crypto", "forex"].map(k => marketCard(k, markets[k], latest.start_balance)).join("");
+  drawChart($("#chart"), hist, ["crypto", "forex"]);
+}
+
+function tfSection(market, tf, a) {
+  const sig = a.signals || [];
+  const sigRows = sig.length
+    ? sig.map(s => `<tr>
+        <td>${esc(s.symbol)}</td>
+        <td>${sideTxt(s.side)}</td>
+        <td>${confBar(s.confidence)}</td>
+        <td>${s.score}</td>
+        <td>${s.price === null || s.price === undefined ? "—" : s.price}</td>
+        <td style="white-space:normal">${esc((s.agreeing || []).join(", ")) || '<span class="dim">—</span>'}</td>
+      </tr>`).join("")
+    : `<tr><td colspan="6" class="dim">لا إشارات مسجّلة بعد — تُسجَّل مع أول دورة تشغيل بعد النشر</td></tr>`;
+  const positions = (a.positions || []);
+  const posRows = positions.length ? positions.map(p => `<tr>
+      <td>${esc(p.symbol)}</td><td>${sideTxt(p.side)}</td><td>${p.entry}</td>
+      <td>${p.price == null ? "—" : p.price}</td><td>${signed(p.unrealized)}</td>
+      <td>${p.stop}</td><td>${p.target}</td><td>${money(p.qty_usd)}</td>
+      <td><a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + tf, "/close " + market + " " + tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق</a></td>
+    </tr>`).join("") : `<tr><td colspan="9" class="dim">لا صفقات مفتوحة على هذا الإطار</td></tr>`;
+
+  const toggle = a.paused
+    ? `<a class="btn go" href="${issueLink("استئناف " + market + " " + tf, "/resume " + market + " " + tf)}" target="_blank" rel="noopener">▶ تشغيل</a>`
+    : `<a class="btn warn" href="${issueLink("إيقاف " + market + " " + tf, "/pause " + market + " " + tf)}" target="_blank" rel="noopener">⏸ إيقاف</a>`;
+
+  return `<div class="card" id="tf-${tf}">
+    <div class="tfhead">
+      <h2 style="margin:0">إطار ${esc(tf)} <span class="pill ${a.paused ? "off" : "on"}">${a.paused ? "متوقف" : "يعمل"}</span></h2>
+      <div>${toggle}</div>
+    </div>
+    <div class="tfstats" style="margin-top:8px">
+      <span>الرصيد <b>${money(a.balance)}</b></span>
+      <span>الربح المحقق <b>${signed(a.pnl_total)}</b></span>
+      <span>مفتوحة <b>${a.open}</b></span>
+      <span>مغلقة <b>${a.trades}</b></span>
+      <span>نسبة الربح <b>${pct(a.winrate)}</b></span>
+      <span>البطل <b>${a.champion ? esc(a.champion.id) + " (جيل " + a.champion.gen + ")" : "—"}</b></span>
+    </div>
+    <h2 style="margin-top:16px;font-size:14px">الفرص والإشارات <span class="pill">Signals</span></h2>
+    <div class="tablewrap"><table>
+      <tr><th>الرمز</th><th>الإشارة</th><th>الثقة</th><th>القوة</th><th>السعر</th><th>الأدوات المتفقة</th></tr>
+      ${sigRows}
+    </table></div>
+    <h2 style="margin-top:16px;font-size:14px">الصفقات المفتوحة <span class="pill">Open</span></h2>
+    <div class="tablewrap"><table>
+      <tr><th>الرمز</th><th>الاتجاه</th><th>الدخول</th><th>السعر الآن</th><th>غير محقق</th><th>وقف</th><th>هدف</th><th>الحجم</th><th></th></tr>
+      ${posRows}
+    </table></div>
+    <div class="muted" style="margin-top:10px">سجل هذا الإطار الكامل في قسم «سجل الصفقات» بالأسفل.</div>
+  </div>`;
+}
+
+function historySection(market, ledger) {
+  if (!ledger || !ledger.length) {
+    return `<div class="card"><h2>سجل الصفقات <span class="pill">Trade history</span></h2>
+      <div class="dim">لا صفقات مغلقة بعد. السجل لا يُحذف أبداً — كل صفقة مغلقة تُضاف إليه.</div></div>`;
+  }
+  const rows = ledger.slice().reverse().map(t => `<tr>
+      <td>${esc(t.tf)}</td><td>${esc(t.symbol)}</td><td>${sideTxt(t.side)}</td>
+      <td>${t.entry}</td><td>${t.exit}</td><td>${signed(t.pnl)}</td>
+      <td>${pct(t.pnl_pct)}</td><td>${esc(t.reason)}</td>
+      <td>${ts(t.opened)}</td><td>${ts(t.closed)}</td>
+    </tr>`).join("");
+  return `<div class="card"><h2>سجل الصفقات الكامل <span class="pill">${ledger.length} صفقة</span></h2>
+    <div class="muted">كل صفقة مغلقة تُسجَّل هنا نهائياً، حتى بعد إعادة ضبط الرصيد.</div>
+    <div class="tablewrap" style="margin-top:10px"><table>
+      <tr><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>الدخول</th><th>الخروج</th><th>الربح</th><th>%</th><th>السبب</th><th>فُتحت</th><th>أُغلقت</th></tr>
+      ${rows}
+    </table></div></div>`;
+}
+
+async function renderMarket(market) {
+  const latest = await getJSON("data/latest.json");
+  const hist = await getJSON("data/history.json").catch(() => []);
+  const ledger = await getJSON("data/trades-" + market + ".json").catch(() => []);
+  const m = (latest.markets || {})[market];
+  $("#gen").textContent = ts(latest.generated) + " UTC";
+  if (!m || m.missing) { $("#market").innerHTML = '<div class="card dim">لا توجد حالة بعد لهذا السوق.</div>'; return; }
+
+  const acc = m.accounts || {};
+  const tfs = Object.keys(acc).sort((a, b) => TF_ORDER.indexOf(a) - TF_ORDER.indexOf(b));
+  const pnl = m.equity - (latest.start_balance || 1000);
+  const head = `<div class="grid">
+    <div class="card"><h2>${MARKET_AR[market]} <span class="pill ${m.paused ? "off" : "on"}">${m.paused ? "متوقف كلياً" : "يعمل"}</span></h2>
+      <div class="big">${money(m.equity)}</div>
+      <div class="dim" style="font-size:12.5px">${signed(pnl)} عن رأس المال · ${m.open_positions} صفقة مفتوحة · ${m.trades} مغلقة</div>
+      <div style="margin-top:8px">
+        <a class="btn ${m.paused ? "go" : "warn"}" href="${issueLink((m.paused ? "استئناف " : "إيقاف ") + MARKET_AR[market], "/" + (m.paused ? "resume" : "pause") + " " + market)}" target="_blank" rel="noopener">${m.paused ? "▶ تشغيل الكل" : "⏸ إيقاف الكل"}</a>
+        <a class="btn warn" href="${issueLink("إعادة ضبط رصيد " + MARKET_AR[market], "/reset " + market)}" target="_blank" rel="noopener">↺ إعادة ضبط الرصيد</a>
+      </div>
+    </div>
+    <div class="card"><h2>منحنى الرصيد <span class="pill">Equity</span></h2>
+      <svg class="chart" id="chart" viewBox="0 0 800 200" preserveAspectRatio="none"></svg>
+      <div class="legend"><span><span class="dot" style="background:#5b8cff"></span>${MARKET_AR[market]}</span>
+      <span id="chartinfo"></span></div>
+    </div>
+  </div>`;
+
+  const sections = tfs.map(tf => {
+    const a = Object.assign({}, acc[tf]);
+    a.positions = (m.positions || []).filter(p => p.tf === tf);
+    return tfSection(market, tf, a);
+  }).join("");
+
+  $("#market").innerHTML = head + sections + historySection(market, ledger);
+  drawChart($("#chart"), hist, [market]);
+  const lastP = hist.length ? hist[hist.length - 1] : null;
+  if (lastP) $("#chartinfo").textContent = `${hist.length} نقطة · آخر قيمة ${money(lastP[market])}`;
+}
+
+(async function boot() {
+  try {
+    const market = document.body.dataset.market;
+    if (market) await renderMarket(market); else await renderOverview();
+  } catch (e) {
+    const el = $("#market") || $("#cards");
+    if (el) el.innerHTML = '<div class="card err">تعذر تحميل البيانات — قد يكون أول تحديث لم يعمل بعد.</div>';
+    console.error(e);
+  }
+})();

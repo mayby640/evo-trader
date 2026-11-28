@@ -169,28 +169,40 @@ def _trade_pass(market, state, allow_entries=True):
                     g, kl, _filter_candles(tf, sym, candles, tfs), score_news)
                 if is_champ:
                     # snapshot of this pass's read on every symbol, for the dashboard
-                    state.setdefault("signals", {}).setdefault(tf, {})[sym] = {
+                    snap = {
                         "ts": now_iso, "side": side, "score": round(score, 2),
                         "confidence": _confidence(score, g["entry_min"]),
                         "agreeing": agreeing, "price": kl[-1]["c"],
                     }
+                # why this symbol did or did not get an entry this pass
+                reason = None
                 if engine.has_position(acct, sym):
-                    continue
-                if not allow_entries or acct.get("paused"):
-                    continue
-                if not open_market:
+                    reason = "فيه صفقة مفتوحة على الرمز ده بالفعل"
+                elif not allow_entries or acct.get("paused"):
+                    reason = "الإطار متوقف"
+                elif not open_market:
                     # the real market is closed: no fills on stale prices
-                    continue
-                if len(acct["positions"]) >= MAX_POSITIONS:
-                    break
-                if side is None:
-                    continue
-                if conf["long_only"] and side == -1:
+                    reason = "السوق مقفول — مفيش تنفيذ على سعر قديم"
+                elif len(acct["positions"]) >= MAX_POSITIONS:
+                    reason = "وصل الحد الأقصى للصفقات المفتوحة (%d)" % MAX_POSITIONS
+                elif side is None:
+                    reason = ("الإشارة ضعيفة: %.2f أقل من حد الدخول %.2f"
+                              % (abs(float(score or 0)), float(g.get("entry_min") or 0)))
+                elif conf["long_only"] and side == -1:
+                    reason = "long-only: إشارة بيع متجاهلة"
+                else:
+                    q = quotes.get(sym)
+                    if not q or q.get("stale"):
+                        reason = "السعر الحي مش متاح أو قديم"
+                if is_champ:
+                    snap["reason"] = reason or "دخل"
+                    state.setdefault("signals", {}).setdefault(tf, {})[sym] = snap
+                if reason is not None:
+                    if reason.startswith("وصل الحد"):
+                        break
                     continue
                 atr = gm.current_atr(kl)
                 q = quotes.get(sym)
-                if not q or q.get("stale"):
-                    continue
                 pos = engine.open_position(acct, sym, side, q, atr,
                                            g, now_iso, agreeing, market)
                 if pos:

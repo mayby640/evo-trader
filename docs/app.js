@@ -525,12 +525,34 @@ function setActiveTab(view) {
   });
 }
 
+
+async function renderCompare() {
+  const d = await getJSON("data/compare.json");
+  $("#gen").textContent = ts(d.generated) + " (بتوقيت القاهرة)";
+  const lbl = {crypto: "كريبتو", forex: "فوركس"};
+  const cls = v => (v > 0 ? "pos" : v < 0 ? "neg" : "");
+  const blocks = Object.keys(d.markets).map(m => {
+    const rows = Object.entries(d.markets[m]).map(([v, x]) => x.missing
+      ? `<tr><td>${esc(d.names[v])}</td><td colspan="7" class="dim">لم تبدأ بعد</td></tr>`
+      : `<tr><td style="white-space:normal">${esc(d.names[v])}</td><td>${money(x.balance)}</td>
+          <td class="${cls(x.pnl)}">${signed(x.pnl)}</td><td>${x.closed}</td><td>${x.wins}/${x.losses}</td>
+          <td>${pct(x.winrate)}</td><td>${money(x.fees)}</td><td>${x.open}</td>
+          <td class="dim" style="font-size:11.5px">${(x.tfs || []).join(" ")}</td></tr>`).join("");
+    return `<div class="card"><h2>${lbl[m] || m} <span class="pill">منذ البداية المشتركة</span></h2>
+      <div style="overflow-x:auto"><table><thead><tr><th>النسخة</th><th>الرصيد</th><th>صافي الربح</th><th>صفقات مغلقة</th>
+      <th>ربح/خسارة</th><th>نسبة الربح</th><th>العمولات</th><th>مفتوحة</th><th>الأطر</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  }).join("");
+  $("#view").innerHTML = `<div class="card dim" style="font-size:13px">أربع نسخ ورقية بنفس نقطة البداية (${ts(d.t0)}) وكل نسخة بحسابها المنفصل.
+    الأرقام المحققة فقط. الفروق في الأيام الأولى ضجيج؛ لا معنى لها قبل مئات الصفقات المغلقة لكل نسخة.</div>${blocks}`;
+}
+
 async function route() {
   const raw = (location.hash || "#overview").replace("#", "").split("?")[0];
-  const view = (raw === "crypto" || raw === "forex") ? raw : "overview";
+  const view = (raw === "crypto" || raw === "forex" || raw === "compare") ? raw : "overview";
   setActiveTab(view);
   try {
     if (view === "overview") await renderOverview();
+    else if (view === "compare") await renderCompare();
     else await renderMarket(view);
   } catch (e) {
     const el = $("#view");

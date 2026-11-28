@@ -1,0 +1,59 @@
+name: variants-bot
+
+# Paper-trading comparison variants v2 and v3. Each runs its own copy of the
+# code under variants/<v>/bot and writes ONLY to variants/<v>/state. Nothing
+# here touches state/ or bot/ of the live bot.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: evo-state
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Variant v2 (patch only)
+        run: |
+          cd variants/v2
+          python3 -m bot.run --market crypto --mode run
+          python3 -m bot.run --market forex --mode run
+
+      - name: Variant v3 (patch + fixes)
+        run: |
+          cd variants/v3
+          python3 -m bot.run --market crypto --mode run
+          python3 -m bot.run --market forex --mode run
+
+      - name: Commit variant state
+        run: |
+          git config user.name "evo-trader-bot"
+          git config user.email "evo-trader-bot@users.noreply.github.com"
+          git rm -r --cached --ignore-unmatch variants/v2/bot/__pycache__ variants/v3/bot/__pycache__ >/dev/null 2>&1 || true
+          git add variants/v2/state variants/v3/state
+          if git diff --cached --quiet; then
+            echo "no changes"
+            exit 0
+          fi
+          git commit -m "variants state $(date -u +%Y-%m-%dT%H:%MZ) [skip ci]"
+          for i in 1 2 3; do
+            git fetch origin main
+            if git merge -X ours --no-edit origin/main && git push origin HEAD:main; then
+              exit 0
+            fi
+            git merge --abort || true
+            sleep 10
+          done
+          exit 1

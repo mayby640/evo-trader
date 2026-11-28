@@ -2,7 +2,7 @@ name: dashboard
 
 on:
   workflow_run:
-    workflows: ["crypto-bot", "forex-bot", "daily-review"]
+    workflows: ["crypto-bot", "forex-bot", "daily-review", "variants-bot"]
     types: [completed]
   workflow_dispatch:
   repository_dispatch:
@@ -32,7 +32,9 @@ jobs:
           python-version: "3.12"
 
       - name: Build dashboard data
-        run: python3 scripts/ops.py build
+        run: |
+          python3 scripts/ops.py build
+          python3 scripts/compare.py build || true
 
       - name: Commit dashboard data
         env:

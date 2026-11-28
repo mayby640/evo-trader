@@ -102,6 +102,7 @@ function closePos(acct, pos, q, reason, nowIso) {
   acct.positions = acct.positions.filter(p => p !== pos);
   return rec;
 }
+function posId(g, sym, nowIso) { return g.id + "-" + sym + "-" + nowIso.replace(/:/g, "").slice(0, 15); }
 function heldCandles(pos, tf, now) { const ms = TF_MS[tf]; const om = Date.parse(pos.opened); return Math.floor(now / ms) - Math.floor(om / ms); }
 function watch(st, qs, now, nowIso) {
   const closed = [];
@@ -116,7 +117,7 @@ function watch(st, qs, now, nowIso) {
     if (!why && heldCandles(pos, tf, now) >= pos.max_hold) { lvl = live; why = "timeout"; }
     if (!why) continue;
     let mid = lvl; if (why === "stop-live") mid = pos.side === 1 ? Math.min(lvl, live) : Math.max(lvl, live); if (why === "timeout") mid = live;
-    const rec = closePos(acct, pos, { bid: q.bid, ask: q.ask, mid }, why, nowIso); rec.tf = tf; closed.push(rec); st.dirty = true;
+    const rec = closePos(acct, pos, why === "timeout" ? { bid: q.bid, ask: q.ask, mid } : { mid }, why, nowIso); rec.tf = tf; closed.push(rec); st.dirty = true;
   }
   return closed;
 }
@@ -175,7 +176,7 @@ export class Bot {
           const q = qs[sym]; if (!q) continue;
           const a = curAtr(kl); const qty = rnd(acct.balance * g.size_pct, 2); if (qty < 5) continue;
           const fill = entryFill(side, q);
-          const pos = { id: g.id + "-" + nowIso.replace(/:/g, "").slice(0, 15), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * a, 8), target: rnd(fill + side * g.target_atr * a, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: FEE, market };
+          const pos = { id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * a, 8), target: rnd(fill + side * g.target_atr * a, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: FEE, market };
           acct.positions.push(pos); out.opened.push(tf + ":" + sym);
           st.decisions.push({ ts: nowIso, kind: "entry", market, tf, symbol: sym, side, role: "champion", genome: g.id, gen: g.gen, score, entry_min: g.entry_min, agreeing, price_mid: rnd(q.mid, 8), entry_fill: pos.entry, qty_usd: qty, why: "إشارة " + (side === 1 ? "شراء" : "بيع") + " بقوة " + Math.abs(score) + " (حد الدخول " + g.entry_min + ") مع " + agreeing.length + " أدوات متفقة (" + agreeing.join(", ") + ")" }); st.decisions = st.decisions.slice(-200);
         }

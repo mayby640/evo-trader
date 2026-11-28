@@ -161,9 +161,13 @@ def _trade_pass(market, state, allow_entries=True):
                 closed_now.extend((tf, t) for t in closed)
             for sym, kl in candles[tf].items():
                 key = "%s:%s" % (g["id"], sym)
-                if state["meta"]["last_candle"].get(key) == kl[-1]["t"]:
+                new_candle = state["meta"]["last_candle"].get(key) != kl[-1]["t"]
+                if new_candle:
+                    state["meta"]["last_candle"][key] = kl[-1]["t"]
+                elif not is_champ:
+                    # shadows only act on a fresh candle; the champion keeps
+                    # refreshing its read so the dashboard reasons stay current
                     continue
-                state["meta"]["last_candle"][key] = kl[-1]["t"]
                 score_news = news.symbol_news_score(sym, asset_scores)
                 side, score, agreeing = gm.signal(
                     g, kl, _filter_candles(tf, sym, candles, tfs), score_news)
@@ -198,8 +202,11 @@ def _trade_pass(market, state, allow_entries=True):
                     snap["reason"] = reason or "دخل"
                     state.setdefault("signals", {}).setdefault(tf, {})[sym] = snap
                 if reason is not None:
-                    if reason.startswith("وصل الحد"):
-                        break
+                    # no entry this pass; keep scanning so every symbol's
+                    # snapshot carries a fresh reason for the dashboard
+                    continue
+                if not new_candle:
+                    # same candle: the read above only refreshed the snapshot
                     continue
                 atr = gm.current_atr(kl)
                 q = quotes.get(sym)

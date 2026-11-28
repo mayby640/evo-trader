@@ -106,6 +106,13 @@ def _confidence(score, entry_min):
     return int(max(0, min(99, round(ratio * 60))))
 
 
+def _decision(state, rec):
+    """Append-only per-trade reasoning log (kept as training data)."""
+    log = state.setdefault("decisions", [])
+    log.append(rec)
+    state["decisions"] = log[-500:]
+
+
 def _trade_pass(market, state, allow_entries=True):
     conf = data.MARKET_CONF[market]
     tfs = conf["tfs"]
@@ -133,6 +140,23 @@ def _trade_pass(market, state, allow_entries=True):
         for g, acct, is_champ in actors:
             closed = engine.update_positions(acct, candles[tf], quotes, now_iso,
                                              market)
+            for t in closed:
+                _decision(state, {
+                    "ts": now_iso, "kind": "exit", "market": market, "tf": tf,
+                    "symbol": t["symbol"], "side": t["side"],
+                    "role": "champion" if is_champ else "shadow",
+                    "genome": g["id"], "gen": g.get("gen"),
+                    "reason": t.get("reason"), "pnl": t.get("pnl"),
+                    "fees": t.get("fees"), "swap": t.get("swap"),
+                    "entry": t.get("entry"), "exit": t.get("exit"),
+                    "why": ("خروج بسبب %s — الصافي %.2f$ (عمولة %.2f$%s)"
+                            % ({"stop": "وقف الخسارة", "stop-live": "وقف (سعر حي)",
+                                "target": "الهدف", "target-live": "الهدف (سعر حي)",
+                                "timeout": "انتهاء المدة", "manual": "إغلاق يدوي",
+                                "trail": "تريلينج ستوب"}.get(t.get("reason"), t.get("reason")),
+                               t.get("pnl") or 0, t.get("fees") or 0,
+                               (" + سواب %.2f$" % abs(t["swap"])) if t.get("swap") else "")),
+                })
             if is_champ:
                 closed_now.extend((tf, t) for t in closed)
             for sym, kl in candles[tf].items():
@@ -169,6 +193,22 @@ def _trade_pass(market, state, allow_entries=True):
                     continue
                 pos = engine.open_position(acct, sym, side, q, atr,
                                            g, now_iso, agreeing, market)
+                if pos:
+                    _decision(state, {
+                        "ts": now_iso, "kind": "entry", "market": market,
+                        "tf": tf, "symbol": sym, "side": side,
+                        "role": "champion" if is_champ else "shadow",
+                        "genome": g["id"], "gen": g.get("gen"),
+                        "score": round(float(score), 2),
+                        "entry_min": g.get("entry_min"),
+                        "agreeing": agreeing,
+                        "price_mid": round(float(q["mid"]), 8),
+                        "entry_fill": pos["entry"],
+                        "why": ("إشارة %s بقوة %.2f (حد الدخول %.2f) مع %d أدوات متفقة (%s)"
+                                % ("شراء" if side == 1 else "بيع", abs(float(score)),
+                                   float(g.get("entry_min") or 0), len(agreeing),
+                                   ", ".join(agreeing))),
+                    })
                 if pos and is_champ:
                     opened_now.append((tf, pos))
 

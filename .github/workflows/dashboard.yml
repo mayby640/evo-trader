@@ -15,7 +15,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: dashboard-${{ github.event_name }}
+  group: evo-state
   cancel-in-progress: false
 
 jobs:
@@ -48,11 +48,11 @@ jobs:
           git commit -m "dashboard data $(date -u +%Y-%m-%dT%H:%MZ) [skip ci]"
           for i in 1 2 3; do
             git fetch origin main
-            if git rebase origin/main; then
-              git push origin HEAD:main && exit 0
-            else
-              git rebase --abort || true
+            # generated state/data: this run's fresh copy wins over the remote
+            if git merge -X ours --no-edit origin/main && git push origin HEAD:main; then
+              exit 0
             fi
+            git merge --abort || true
             sleep 10
           done
           exit 1
@@ -112,11 +112,11 @@ jobs:
           git commit -m "control: ${{ github.event_name }} ${{ github.event.issue.number || github.run_id }} [skip ci]"
           for i in 1 2 3; do
             git fetch origin main
-            if git rebase origin/main; then
-              git push origin HEAD:main && exit 0
-            else
-              git rebase --abort || true
+            # generated state/data: this run's fresh copy wins over the remote
+            if git merge -X ours --no-edit origin/main && git push origin HEAD:main; then
+              exit 0
             fi
+            git merge --abort || true
             sleep 10
           done
           exit 1

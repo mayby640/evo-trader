@@ -1,6 +1,9 @@
 // Shared dashboard logic. No tokens, no secrets: it only reads public JSON
-// from this Pages site and builds prefilled GitHub issue links for controls.
+// from this Pages site. Controls go through a Cloudflare Worker proxy that
+// holds the GitHub token as a secret and checks the owner passphrase.
+// The prefilled GitHub issue links stay as a fallback path.
 const REPO = "mayby640/evo-trader";
+const PROXY = "https://evo-control.mahmouudelsayd640.workers.dev/cmd";
 const MARKET_AR = {crypto: "كريبتو", forex: "فوركس"};
 const TF_ORDER = ["5m", "15m", "1h", "4h", "1d"];
 
@@ -37,6 +40,69 @@ function confBar(v) {
   return `<div class="conf"><div class="bar"><span style="width:${n}%;background:${color}"></span></div>
     <span style="font-size:12px;color:#93a0bd">${n}%</span></div>`;
 }
+function passGet() { try { return localStorage.getItem("evoPass") || ""; } catch (e) { return ""; } }
+function passSet(v) { try { localStorage.setItem("evoPass", v); } catch (e) {} }
+
+function toast(msg, kind) {
+  let el = document.getElementById("ctlToast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "ctlToast";
+    el.style.cssText = "position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:9999;" +
+      "padding:12px 18px;border-radius:10px;font-size:14px;max-width:92vw;text-align:center;" +
+      "box-shadow:0 6px 24px rgba(0,0,0,.45);direction:rtl";
+    document.body.appendChild(el);
+  }
+  const colors = {ok: ["#0f2e1c", "#3ddc84"], bad: ["#3a1414", "#ff7b72"], info: ["#14263a", "#79c0ff"]};
+  const c = colors[kind] || colors.info;
+  el.style.background = c[0];
+  el.style.color = c[1];
+  el.style.border = "1px solid " + c[1];
+  el.textContent = msg;
+  el.style.display = "block";
+  if (kind !== "info") {
+    clearTimeout(window.__ctlToastT);
+    window.__ctlToastT = setTimeout(() => { el.style.display = "none"; }, 9000);
+  }
+}
+
+// Sends an owner command to the Worker. The passphrase is asked once and kept
+// in this browser only; it is never in the page source or the URL.
+async function controlCmd(cmd, btn) {
+  let pass = passGet();
+  if (!pass) {
+    pass = window.prompt("اكتب كلمة السر بتاعتك مرة واحدة (هتتخزن على الجهاز ده بس):");
+    if (!pass) return;
+  }
+  if (btn) { btn.disabled = true; btn.dataset.old = btn.textContent; btn.textContent = "…"; }
+  toast("باعت الأمر للسيرفر…", "info");
+  try {
+    const r = await fetch(PROXY, {
+      method: "POST",
+      headers: {"content-type": "application/json"},
+      body: JSON.stringify({pass: pass, cmd: cmd}),
+    });
+    let j = {};
+    try { j = await r.json(); } catch (e) {}
+    if (r.ok) {
+      passSet(pass);
+      toast("✅ الأمر اتبعت — بيتنفذ في خلال ~30 ثانية. الصفحة هتتحدث لوحدها.", "ok");
+      setTimeout(() => location.reload(), 45000);
+    } else if (r.status === 401) {
+      passSet("");
+      toast("❌ كلمة السر غلط — مافيش أي تغيير حصل.", "bad");
+    } else if (r.status === 429) {
+      toast("⏳ محاولات كتير — استنى دقيقة وجرب تاني.", "bad");
+    } else {
+      toast("❌ " + (j.error || ("خطأ " + r.status)), "bad");
+    }
+  } catch (e) {
+    toast("❌ مفيش اتصال بالسيرفر — استخدم زرار GitHub البديل.", "bad");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = btn.dataset.old || "تم"; }
+  }
+}
+
 function issueLink(title, body) {
   return "https://github.com/" + REPO + "/issues/new?labels=control"
     + "&title=" + encodeURIComponent(title)
@@ -185,12 +251,12 @@ function tfSection(market, tf, a) {
       <td dir="ltr" data-live-price="${esc(p.symbol)}">${px(p.price)}</td>
       <td dir="ltr" data-live-pnl="${esc(p.symbol)}" data-side="${p.side}" data-entry="${p.entry}" data-qty="${p.qty_usd}">${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
       <td>${duration(p.opened)}</td>
-      <td><a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + tf, "/close " + market + " " + tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق الآن</a></td>
+      <td><button class="btn warn" onclick="controlCmd('/close ${market} ${tf} ${esc(p.symbol)}', this)">إغلاق الآن</button></td>
     </tr>`).join("") : `<tr><td colspan="9" class="dim">لا صفقات مفتوحة على هذا الإطار</td></tr>`;
 
   const toggle = a.paused
-    ? `<a class="btn go" href="${issueLink("استئناف " + market + " " + tf, "/resume " + market + " " + tf)}" target="_blank" rel="noopener">▶ تشغيل</a>`
-    : `<a class="btn warn" href="${issueLink("إيقاف " + market + " " + tf, "/pause " + market + " " + tf)}" target="_blank" rel="noopener">⏸ إيقاف</a>`;
+    ? `<button class="btn go" onclick="controlCmd('/resume ${market} ${tf}', this)">▶ تشغيل</button>`
+    : `<button class="btn warn" onclick="controlCmd('/pause ${market} ${tf}', this)">⏸ إيقاف</button>`;
 
   return `<div class="card" id="tf-${tf}">
     <div class="tfhead">
@@ -273,8 +339,9 @@ function marketBlock(market, m, ledger, startBalance) {
       <td dir="ltr" style="font-variant-numeric:tabular-nums" data-opened="${esc(p.opened || "")}">${elapsedStr(p.opened)}</td>
       <td dir="ltr" style="font-variant-numeric:tabular-nums">${(() => {const h = holdLeft(p); return h ? h.left + " دورة (~" + h.approx + ")" : '<span class="dim">—</span>';})()}</td>
       <td style="white-space:nowrap">
-        <a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + p.tf, "/close " + market + " " + p.tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق الآن</a>
-        <a class="btn go" href="${issueLink("تمديد مدة " + p.symbol + " — " + market + " " + p.tf, "/extend " + market + " " + p.tf + " " + p.symbol + " 96")}" target="_blank" rel="noopener" title="+96 دورة (~24 ساعة إضافية)">+ تمديد</a>
+        <button class="btn warn" onclick="controlCmd('/close ${market} ${esc(p.tf)} ${esc(p.symbol)}', this)">إغلاق الآن</button>
+        <button class="btn go" onclick="controlCmd('/extend ${market} ${esc(p.tf)} ${esc(p.symbol)} 96', this)" title="+96 دورة (~24 ساعة إضافية)">+ تمديد</button>
+        <a class="dim" style="font-size:11.5px;margin-inline-start:6px" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + p.tf, "/close " + market + " " + p.tf + " " + p.symbol)}" target="_blank" rel="noopener">GitHub</a>
       </td>
     </tr>`).join("") : `<tr><td colspan="11" class="dim">لا صفقات مفتوحة الآن في هذا السوق</td></tr>`;
 
@@ -309,6 +376,7 @@ function marketBlock(market, m, ledger, startBalance) {
       <br>• <b>السعر:</b> كريبتو = سعر Binance الحي 24/7. فوركس = سعر Yahoo، وفي الويكند السوق مقفول فالسعر بيكون آخر سعر الجمعة — يعني «إغلاق الآن» على فوركس نهاية الأسبوع يحقق الربح/الخسارة على سعر قديم مش سعر حقيقي. لو السعر مش متاح أصلاً، الإغلاق بيترفض ومفيش أي تغيير في الدفتر.
       <br>• <b>العمولة:</b> تُخصم ذهاب وعودة عند الإغلاق: كريبتو 0.1% لكل جهة (0.24$ على صفقة 120$)، فوركس 0.02% لكل جهة (0.048$ على صفقة 120$). يعني إغلاق كريبتو أغلى 5 أضعاف.
       <br>• <b>تمديد المدة:</b> زر «+ تمديد» بيزوّد 96 دورة (~24 ساعة على إيقاع 15 دقيقة للدورة) على الحد الأقصى للصفقة، فالصفقة تفضل مفتوحة أطول بدل ما تتقفل بالوقت. وعدّاد «المتبقي» بيتحدّث بعد التمديد.
+      <br>• <b>الأزرار:</b> بتشتغل من الصفحة نفسها. أول مرة بتدخل «كلمة السر» بتاعتك مرة واحدة وبتتخزن على الجهاز ده بس — الصفحة نفسها مفيهاش أي توكن. الأمر بيوصل للسيرفر ويتنفذ في خلال ~30 ثانية، والصفحة بتتحدث لوحدها بعدها. كلمة السر الغلط مابتعملش أي تغيير. لو حصلت مشكلة، فيه زرار «GitHub» بديل.
       <br>• <b>السبريد/الانزلاق:</b> غير محسوب في السوقين — العمولة الثابتة هي كل التكلفة، فنتائج فوركس الورقية متفائلة شوية.
     </div>
     <div class="note" style="margin-top:10px">
@@ -349,8 +417,8 @@ async function renderMarket(market) {
       <div class="big">${money(m.equity)}</div>
       <div class="dim" style="font-size:12.5px">${signed(pnl)} عن رأس المال · ${m.open_positions} صفقة مفتوحة · ${m.trades} مغلقة</div>
       <div style="margin-top:8px">
-        <a class="btn ${m.paused ? "go" : "warn"}" href="${issueLink((m.paused ? "استئناف " : "إيقاف ") + MARKET_AR[market], "/" + (m.paused ? "resume" : "pause") + " " + market)}" target="_blank" rel="noopener">${m.paused ? "▶ تشغيل الكل" : "⏸ إيقاف الكل"}</a>
-        <a class="btn warn" href="${issueLink("إعادة ضبط رصيد " + MARKET_AR[market], "/reset " + market)}" target="_blank" rel="noopener">↺ إعادة ضبط الرصيد</a>
+        <button class="btn ${m.paused ? "go" : "warn"}" onclick="controlCmd('/${m.paused ? "resume" : "pause"} ${market}', this)">${m.paused ? "▶ تشغيل الكل" : "⏸ إيقاف الكل"}</button>
+        <button class="btn warn" onclick="if(confirm('إعادة ضبط رصيد ${MARKET_AR[market]} للبداية؟'))controlCmd('/reset ${market}', this)">↺ إعادة ضبط الرصيد</button>
       </div>
     </div>
     <div class="card"><h2>منحنى الرصيد <span class="pill">Equity</span></h2>

@@ -167,20 +167,34 @@ function ts(iso) {
 let VAR = "";
 function dp(path) { return VAR ? path.replace("data/", "data/" + VAR + "/") : path; }
 function hp(key) { return "#" + (VAR ? VAR + (key === "overview" ? "" : "/" + key) : key); }
-const CF_DASH = "https://evo-cfbot.mahmouudelsayd640.workers.dev/dash?market=crypto";
-let __cf = {t: 0, d: null};
-async function cfDash() {
-  if (Date.now() - __cf.t < 4000 && __cf.d) return __cf.d;
-  const r = await fetch(CF_DASH + "&t=" + Date.now(), {cache: "no-store"});
+const CF_BASE = "https://evo-cfbot.mahmouudelsayd640.workers.dev/dash?market=";
+let __cf = {};
+async function cfDash(m) {
+  m = m || "crypto";
+  const c = __cf[m];
+  if (c && Date.now() - c.t < 4000) return c.d;
+  const r = await fetch(CF_BASE + m + "&t=" + Date.now(), {cache: "no-store"});
   if (!r.ok) throw new Error("cf dash " + r.status);
   const d = await r.json(); if (d.missing) throw new Error("cf dash missing");
-  __cf = {t: Date.now(), d: d}; return d;
+  __cf[m] = {t: Date.now(), d: d}; return d;
 }
 async function getJSON(path) {
   if (VAR === "v4") {
-    if (path === "data/latest.json") { const d = await cfDash(); return {generated: d.generated, start_balance: 1000, markets: {crypto: d.summary, forex: {market: "forex", missing: true}}}; }
-    if (path === "data/history.json") { const d = await cfDash(); return d.history || []; }
-    if (path === "data/trades-crypto.json") { const d = await cfDash(); return d.ledger || []; }
+    if (path === "data/latest.json") {
+      const c = await cfDash("crypto"); let f = null;
+      try { f = await cfDash("forex"); } catch (e) {}
+      return {generated: c.generated, start_balance: 1000, markets: {crypto: c.summary, forex: f ? f.summary : {market: "forex", missing: true}}};
+    }
+    if (path === "data/history.json") {
+      const c = await cfDash("crypto"); let f = null;
+      try { f = await cfDash("forex"); } catch (e) {}
+      const by = {};
+      for (const p of (c.history || [])) { const k = p.ts.slice(0, 16); by[k] = Object.assign(by[k] || {ts: p.ts}, p); }
+      for (const p of ((f && f.history) || [])) { const k = p.ts.slice(0, 16); by[k] = Object.assign(by[k] || {ts: p.ts}, p); }
+      return Object.keys(by).sort().map(k => by[k]);
+    }
+    if (path === "data/trades-crypto.json") { const d = await cfDash("crypto"); return d.ledger || []; }
+    if (path === "data/trades-forex.json") { try { const d = await cfDash("forex"); return d.ledger || []; } catch (e) { return []; } }
     if (path.indexOf("data/trades-") === 0) return [];
   }
   path = dp(path);

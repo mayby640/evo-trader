@@ -71,6 +71,22 @@ function signal(g, kl, fkl) {
 }
 function curAtr(kl, p = 14) { const a = last(atr(kl.map(k => k.h), kl.map(k => k.l), kl.map(k => k.c), p)); return a || kl[kl.length - 1].c * 0.01; }
 
+// ---------- forex constants (port of bot/costs.py) ----------
+const FOREX_SYMBOLS = ["EURUSD=X","GBPUSD=X","USDJPY=X","AUDUSD=X","USDCAD=X","USDCHF=X","NZDUSD=X","EURGBP=X"];
+const FX_SPREAD = {"EURUSD=X":0.8,"GBPUSD=X":1.2,"USDJPY=X":0.8,"AUDUSD=X":1.0,"USDCAD=X":1.4,"USDCHF=X":1.4,"NZDUSD=X":1.6,"EURGBP=X":1.6};
+const FX_SWAP = {"EURUSD=X":[-0.55,-0.15],"GBPUSD=X":[-0.45,-0.25],"USDJPY=X":[-0.35,-0.55],"AUDUSD=X":[-0.35,-0.25],"USDCAD=X":[-0.25,-0.45],"USDCHF=X":[0.10,-0.65],"NZDUSD=X":[-0.25,-0.35],"EURGBP=X":[-0.35,-0.25]};
+const FX_SLIP_IN = 0.2, FX_SLIP_OUT = 0.5;
+const YAHOO = {"15m":["15m","5d"],"1h":["1h","3mo"],"4h":["1h","3mo"],"1d":["1d","2y"]};
+const pipSize = sym => /JPY/.test(sym) ? 0.01 : 0.0001;
+function marketOpen(market, when) { if (market !== "forex") return true; const d = new Date(when); const wd = d.getUTCDay(), h = d.getUTCHours(); if (wd === 6) return false; if (wd === 5 && h >= 21) return false; if (wd === 0 && h < 22) return false; return true; }
+function rolloversCrossed(opened, closed) { let a = Date.parse(opened), b = Date.parse(closed); if (!(b > a)) return 0; let n = 0, cur = a;
+  for (let i = 0; i < 400; i++) { const d = new Date(cur); let ro = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 21); if (ro <= cur) ro += 86400000; if (ro > b) break; n += new Date(ro).getUTCDay() === 3 ? 3 : 1; cur = ro; } return n; }
+function fxSwapUsd(sym, side, qty, entry, nights) { if (!nights || !entry) return 0; const sw = FX_SWAP[sym] || [-0.5, -0.5]; const pips = (side === 1 ? sw[0] : sw[1]) * nights; return rnd(qty * (pips * pipSize(sym) / entry), 4); }
+function fxEntryFill(sym, side, mid) { return mid + side * ((FX_SPREAD[sym] || 1.5) * pipSize(sym) / 2 + FX_SLIP_IN * pipSize(sym)); }
+function fxExitFill(sym, side, mid) { return mid - side * ((FX_SPREAD[sym] || 1.5) * pipSize(sym) / 2 + FX_SLIP_OUT * pipSize(sym)); }
+const exitFillM = (market, sym, side, q) => market === "forex" ? fxExitFill(sym, side, q.mid) : exitFill(side, q);
+const entryFillM = (market, sym, side, q) => market === "forex" ? fxEntryFill(sym, side, q.mid) : entryFill(side, q);
+
 // ---------- costs (port of bot/costs.py, crypto) ----------
 function entryFill(side, q) { let { bid, ask, mid } = q; if (!bid || !ask || ask <= bid) { bid = mid * 0.9999; ask = mid * 1.0001; } return (side === 1 ? ask : bid) + side * mid * SLIP_IN / 10000; }
 function exitFill(side, q) { let { bid, ask, mid } = q; if (!bid || !ask || ask <= bid) { bid = mid * 0.9999; ask = mid * 1.0001; } return (side === 1 ? bid : ask) - side * mid * SLIP_OUT / 10000; }
@@ -83,6 +99,10 @@ async function klines(sym, tf) {
   if (tf === "4h") return resample4h(parseK(await jget(`${BIN}/api/v3/klines?symbol=${sym}&interval=1h&limit=800`)));
   return parseK(await jget(`${BIN}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=200`));
 }
+function parseYahoo(j) { const r = j.chart.result[0], ts = r.timestamp || [], q = r.indicators.quote[0], out = [];
+  for (let i = 0; i < ts.length; i++) { const c = q.close[i]; if (c === null || c === undefined) continue; out.push({ t: ts[i] * 1000, o: q.open[i] ?? c, h: q.high[i] ?? c, l: q.low[i] ?? c, c, v: (q.volume && q.volume[i]) || 0 }); } return out; }
+async function fxKlines(sym, tf) { const [iv, rg] = YAHOO[tf]; const j = await jget(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=${iv}&range=${rg}`); const k = parseYahoo(j); return tf === "4h" ? resample4h(k) : k; }
+async function fxQuotes(syms, now) { const out = {}; await Promise.all(syms.map(async sym => { try { const j = await jget(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?interval=1m&range=1d`); const m = j.chart.result[0].meta; const px = +m.regularMarketPrice, t = (+m.regularMarketTime || 0) * 1000; if (px > 0) out[sym] = { mid: px, bid: null, ask: null, ts: t, stale: !t || now - t > 1200000 }; } catch (e) {} })); return out; }
 async function quotes(syms) {
   const out = {};
   const arr = await jget(`${BIN}/api/v3/ticker/bookTicker?symbols=${encodeURIComponent(JSON.stringify(syms))}`);
@@ -92,22 +112,25 @@ async function quotes(syms) {
 
 // ---------- paper broker ----------
 function closePos(acct, pos, q, reason, nowIso) {
-  const fill = exitFill(pos.side, q);
+  const mk = pos.market || (/=X$/.test(pos.symbol) ? "forex" : "crypto"); const fill = exitFillM(mk, pos.symbol, pos.side, q);
   const gross = pos.side * (fill - pos.entry) / pos.entry * pos.qty_usd;
   const fees = pos.qty_usd * (pos.fee || 0) * 2;
-  const pnl = rnd(gross - fees, 2);
+  const swap = mk === "forex" ? fxSwapUsd(pos.symbol, pos.side, pos.qty_usd, pos.entry, rolloversCrossed(pos.opened, nowIso)) : 0;
+  const pnl = rnd(gross - fees + swap, 2);
   acct.balance = rnd(acct.balance + pnl, 2);
-  const rec = { symbol: pos.symbol, side: pos.side, entry: pos.entry, entry_mid: pos.entry_mid, exit: rnd(fill, 8), exit_mid: rnd(q.mid, 8), qty_usd: pos.qty_usd, pnl, pnl_pct: rnd(pnl / pos.qty_usd * 100, 3), fees: rnd(fees, 4), swap: 0, gross: rnd(gross, 4), opened: pos.opened, closed: nowIso, reason, tools: pos.tools || [] };
+  const rec = { symbol: pos.symbol, side: pos.side, entry: pos.entry, entry_mid: pos.entry_mid, exit: rnd(fill, 8), exit_mid: rnd(q.mid, 8), qty_usd: pos.qty_usd, pnl, pnl_pct: rnd(pnl / pos.qty_usd * 100, 3), fees: rnd(fees, 4), swap: rnd(swap, 4), gross: rnd(gross, 4), opened: pos.opened, closed: nowIso, reason, tools: pos.tools || [] };
   acct.closed.push(rec); if (acct.closed.length > 300) acct.closed = acct.closed.slice(-300);
   acct.positions = acct.positions.filter(p => p !== pos);
   return rec;
 }
 function posId(g, sym, nowIso) { return g.id + "-" + sym + "-" + nowIso.replace(/:/g, "").slice(0, 15); }
-function heldCandles(pos, tf, now) { const ms = TF_MS[tf]; const om = Date.parse(pos.opened); return Math.floor(now / ms) - Math.floor(om / ms); }
+function heldCandles(pos, tf, now) { const ms = TF_MS[tf]; const om = Date.parse(pos.opened); const total = Math.floor(now / ms) - Math.floor(om / ms);
+  if ((pos.market || (/=X$/.test(pos.symbol) ? "forex" : "crypto")) !== "forex") return total;
+  let n = 0; for (let b = Math.floor(om / ms) + 1; b <= Math.floor(now / ms) && n < 2000; b++) if (marketOpen("forex", b * ms)) n++; return n; }
 function watch(st, qs, now, nowIso) {
   const closed = [];
   for (const [tf, acct] of Object.entries(st.accounts)) for (const pos of [...acct.positions]) {
-    const q = qs[pos.symbol]; if (!q) continue; const live = q.mid; let lvl = null, why = null;
+    const q = qs[pos.symbol]; if (!q || q.stale) continue; const live = q.mid; let lvl = null, why = null;
     if (pos.side === 1) { if (live <= pos.stop) { lvl = pos.stop; why = "stop-live"; } else if (live >= pos.target) { lvl = pos.target; why = "target-live"; } }
     else { if (live >= pos.stop) { lvl = pos.stop; why = "stop-live"; } else if (live <= pos.target) { lvl = pos.target; why = "target-live"; } }
     if (!why && pos.trail) {
@@ -124,33 +147,33 @@ function watch(st, qs, now, nowIso) {
 
 
 const TF_ORDER_UI = ["5m", "15m", "1h", "4h", "1d"];
-function buildDash(st, qs, now, nowIso, hist) {
+function buildDash(st, qs, now, nowIso, market) {
   const accounts = {}, positions = []; let bal = 0, unrealT = 0, open = 0, trades = 0, wins = 0;
   for (const tf of TF_ORDER_UI) { const a = st.accounts[tf]; if (!a) continue;
     let unreal = 0;
     for (const p of a.positions) { const q = qs[p.symbol]; let u = null, px = null, ex = null;
-      if (q) { px = q.mid; ex = exitFill(p.side, q); const gross = p.side * (ex - p.entry) / p.entry * p.qty_usd; u = rnd(gross - p.qty_usd * (p.fee || 0) * 2, 2); unreal += u; }
-      positions.push({ market: "crypto", tf, symbol: p.symbol, side: p.side, entry: p.entry, stop: p.stop, target: p.target, qty_usd: p.qty_usd, opened: p.opened, price: px, exit_price: ex, unrealized: u, tools: p.tools || [], stale: !q, hold_candles: heldCandles(p, tf, now), max_hold: p.max_hold, tf_ms: TF_MS[tf], fee: p.fee }); }
+      if (q) { px = q.mid; ex = exitFillM(market, p.symbol, p.side, q); const gross = p.side * (ex - p.entry) / p.entry * p.qty_usd; const sw = market === "forex" ? fxSwapUsd(p.symbol, p.side, p.qty_usd, p.entry, rolloversCrossed(p.opened, nowIso)) : 0; u = rnd(gross - p.qty_usd * (p.fee || 0) * 2 + sw, 2); unreal += u; }
+      positions.push({ market, tf, symbol: p.symbol, side: p.side, entry: p.entry, stop: p.stop, target: p.target, qty_usd: p.qty_usd, opened: p.opened, price: px, exit_price: ex, unrealized: u, tools: p.tools || [], stale: !q || !!q.stale, hold_candles: heldCandles(p, tf, now), max_hold: p.max_hold, tf_ms: TF_MS[tf], fee: p.fee }); }
     const w = a.closed.filter(t => t.pnl > 0).length; const g = (st.genomes || {})[tf];
     accounts[tf] = { paused: !!a.paused, balance: rnd(a.balance, 2), pnl_total: rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2), trades: a.closed.length, wins: w, losses: a.closed.length - w, winrate: a.closed.length ? rnd(w / a.closed.length * 100, 1) : 0, open: a.positions.length, unrealized: rnd(unreal, 2), signals: [], champion: g ? { id: g.id, gen: g.gen || 0, tools: Object.keys(g.tools).sort(), source: "follows v3" } : null };
     bal += a.balance; unrealT += unreal; open += a.positions.length; trades += a.closed.length; wins += w; }
   const equity = rnd(bal + unrealT, 2);
-  const ledger = []; for (const [tf, a] of Object.entries(st.accounts)) for (const t of a.closed) ledger.push(Object.assign({ tf, market: "crypto" }, t));
+  const ledger = []; for (const [tf, a] of Object.entries(st.accounts)) for (const t of a.closed) ledger.push(Object.assign({ tf, market }, t));
   ledger.sort((x, y) => (x.closed || "").localeCompare(y.closed || ""));
   return { generated: nowIso, equity,
-    summary: { market: "crypto", paused: false, started: st.started, equity, balance: rnd(bal, 2), unrealized: rnd(unrealT, 2), open_positions: open, trades, wins, winrate: trades ? rnd(wins / trades * 100, 1) : 0, runs: st.meta.ticks, population: Object.keys(st.genomes || {}).length, generation: 0, llm_injected: 0, accounts, positions, decisions: (st.decisions || []).slice(-120), learning: {} },
+    summary: { market, paused: false, started: st.started, equity, balance: rnd(bal, 2), unrealized: rnd(unrealT, 2), open_positions: open, trades, wins, winrate: trades ? rnd(wins / trades * 100, 1) : 0, runs: st.meta.ticks, population: Object.keys(st.genomes || {}).length, generation: 0, llm_injected: 0, accounts, positions, decisions: (st.decisions || []).slice(-120), learning: {} },
     ledger: ledger.slice(-300) };
 }
 
 // ---------- the durable object holding the state ----------
 export class Bot {
-  constructor(state, env) { this.s = state; this.env = env; this.busy = false; }
+  constructor(state, env) { this.s = state; this.env = env; this.busy = {}; }
   async load(market) {
     let st = await this.s.storage.get("st:" + market);
     if (!st) {
       const seed = await jget(SEED_URL(market));
       st = { version: 1, market, started: iso(Date.now()), accounts: {}, follows: {}, meta: { runs: 0, last_candle: {}, ticks: 0, errors: 0, last_run: null, genomes_at: 0 }, decisions: [] };
-      for (const [tf, a] of Object.entries(seed.accounts)) st.accounts[tf] = { balance: a.balance, positions: a.positions, closed: [] };
+      for (const [tf, a] of Object.entries(seed.accounts)) st.accounts[tf] = { balance: a.balance, positions: (a.positions || []).map(p => Object.assign({ market }, p)), closed: [] };
       st.dirty = true;
     }
     return st;
@@ -163,20 +186,25 @@ export class Bot {
     st.meta.genomes_at = now; st.dirty = true;
   }
   async tick(market) {
-    if (this.busy) return { skipped: "busy" }; this.busy = true;
+    if (this.busy[market]) return { skipped: "busy" }; this.busy[market] = true;
     const t0 = Date.now(); const out = { market };
     try {
       const now = Date.now(), nowIso = iso(now);
       const st = await this.load(market);
       try { await this.genomes(st, market, now); } catch (e) { out.genome_err = String(e); }
-      const syms = CRYPTO_SYMBOLS; const qs = await quotes(syms);
+      const fx = market === "forex"; const syms = fx ? FOREX_SYMBOLS : CRYPTO_SYMBOLS; const open = marketOpen(market, now); out.market_open = open;
+      let qs;
+      if (fx) { const cq = st.meta.fxq_at && now - st.meta.fxq_at < 600000 && !open ? (await this.s.storage.get("fxq")) : null; if (cq) qs = cq; else { qs = await fxQuotes(syms, now); st.meta.fxq_at = now; await this.s.storage.put("fxq", qs); } }
+      else qs = await quotes(syms);
+      const kfn = fx ? fxKlines : klines;
       // 1) per-minute watch of own open positions
-      const closed = watch(st, qs, now, nowIso); out.closed = closed.map(c => c.tf + ":" + c.symbol + ":" + c.reason);
+      const closed = open ? watch(st, qs, now, nowIso) : []; out.closed = closed.map(c => c.tf + ":" + c.symbol + ":" + c.reason);
       for (const c of closed) { st.decisions.push({ ts: nowIso, kind: "exit", market, tf: c.tf, symbol: c.symbol, side: c.side, role: "champion", genome: (st.follows || {})[c.tf], reason: c.reason, pnl: c.pnl, fees: c.fees, qty_usd: c.qty_usd, entry: c.entry, exit: c.exit, why: "خروج بسبب " + c.reason + " — الصافي " + c.pnl + "$ (عمولة " + c.fees + "$)" }); }
       // 2) entries on fresh candles (bounded work per tick)
       let tasks = 0; const cache = {}; out.opened = [];
       const first = !st.meta.initialised;
-      for (const tf of TF_ORDER) {
+      const tfOrder = TF_ORDER.filter(t => st.accounts[t]);
+      for (const tf of (open ? tfOrder : [])) {
         const g = st.genomes && st.genomes[tf]; const acct = st.accounts[tf]; if (!g || !acct) continue;
         const cur = Math.floor(now / TF_MS[tf]) * TF_MS[tf];
         for (const sym of syms) {
@@ -187,30 +215,30 @@ export class Bot {
           if (now - cur > Math.max(TF_MS[tf] * 0.6, 300000) && tf === "5m") continue; // too late for this 5m candle
           let kl, fkl; const ftf = FILTER_TF[tf];
           try {
-            kl = cache[sym + tf] || (cache[sym + tf] = await klines(sym, tf));
-            fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await klines(sym, ftf)));
+            kl = cache[sym + tf] || (cache[sym + tf] = await kfn(sym, tf));
+            fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await kfn(sym, ftf)));
           } catch (e) { out.kerr = String(e); st.meta.last_candle[key] = null; continue; }
           if (kl.length < 60) continue;
           if (acct.positions.some(p => p.symbol === sym) || acct.positions.length >= MAX_POSITIONS || acct.paused) continue;
           const [side, score, agreeing] = signal(g, kl, fkl); if (side === null) continue;
-          const q = qs[sym]; if (!q) continue;
+          const q = qs[sym]; if (!q || q.stale) continue;
           const a = curAtr(kl); const qty = rnd(acct.balance * g.size_pct, 2); if (qty < 5) continue;
-          const fill = entryFill(side, q);
-          const pos = { id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * a, 8), target: rnd(fill + side * g.target_atr * a, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: FEE, market };
+          const fill = entryFillM(market, sym, side, q);
+          const pos = { id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * a, 8), target: rnd(fill + side * g.target_atr * a, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: fx ? 0 : FEE, market };
           acct.positions.push(pos); out.opened.push(tf + ":" + sym);
           st.decisions.push({ ts: nowIso, kind: "entry", market, tf, symbol: sym, side, role: "champion", genome: g.id, gen: g.gen, score, entry_min: g.entry_min, agreeing, price_mid: rnd(q.mid, 8), entry_fill: pos.entry, qty_usd: qty, why: "إشارة " + (side === 1 ? "شراء" : "بيع") + " بقوة " + Math.abs(score) + " (حد الدخول " + g.entry_min + ") مع " + agreeing.length + " أدوات متفقة (" + agreeing.join(", ") + ")" }); st.decisions = st.decisions.slice(-200);
         }
       }
-      st.decisions = st.decisions.slice(-200); if (first) st.meta.initialised = true;
+      st.decisions = st.decisions.slice(-200); if (first && open) st.meta.initialised = true;
       st.meta.ticks++; st.meta.last_run = nowIso;
-      try { const d = buildDash(st, qs, now, nowIso); let hist = (await this.s.storage.get("hist:" + market)) || []; hist.push({ ts: nowIso, crypto: d.equity }); if (hist.length > 1440) hist = hist.slice(-1440); await this.s.storage.put("hist:" + market, hist); d.history = hist; await this.s.storage.put("dash:" + market, d); } catch (e) { out.dash_err = String(e); } out.ms = Date.now() - t0; out.tasks = tasks;
+      try { const d = buildDash(st, qs, now, nowIso, market); let hist = (await this.s.storage.get("hist:" + market)) || []; hist.push({ ts: nowIso, [market]: d.equity }); if (hist.length > 1440) hist = hist.slice(-1440); await this.s.storage.put("hist:" + market, hist); d.history = hist; await this.s.storage.put("dash:" + market, d); } catch (e) { out.dash_err = String(e); } out.ms = Date.now() - t0; out.tasks = tasks;
       // persist only on change (+ a heartbeat every 30 min) to stay far below write limits
       if (st.dirty || now - (st.meta.saved_at || 0) > 1800000) { delete st.dirty; st.meta.saved_at = now; await this.s.storage.put("st:" + market, st); }
       return out;
     } catch (e) {
       out.error = String(e); try { const st = await this.s.storage.get("st:" + market); if (st) { st.meta.errors++; st.meta.last_error = String(e).slice(0, 200); await this.s.storage.put("st:" + market, st); } } catch (_) {}
       return out;
-    } finally { this.busy = false; }
+    } finally { this.busy[market] = false; }
   }
   async fetch(req) {
     const u = new URL(req.url); const market = u.searchParams.get("market") || "crypto";
@@ -227,7 +255,7 @@ export class Bot {
 
 const CORS = { "access-control-allow-origin": "*", "cache-control": "no-store" };
 export default {
-  async scheduled(event, env, ctx) { const stub = env.BOT.get(env.BOT.idFromName("main")); ctx.waitUntil((async () => { try { await stub.fetch("https://do/mark?at=" + Date.now()); await stub.fetch("https://do/tick?market=crypto"); } catch (e) { await stub.fetch("https://do/mark?err=" + encodeURIComponent(String(e))); } })()); },
+  async scheduled(event, env, ctx) { const stub = env.BOT.get(env.BOT.idFromName("main")); ctx.waitUntil((async () => { try { await stub.fetch("https://do/mark?at=" + Date.now()); await Promise.all([stub.fetch("https://do/tick?market=crypto"), stub.fetch("https://do/tick?market=forex")]); } catch (e) { await stub.fetch("https://do/mark?err=" + encodeURIComponent(String(e))); } })()); },
   async fetch(req, env) {
     const u = new URL(req.url); const stub = env.BOT.get(env.BOT.idFromName("main"));
     if (u.pathname === "/state") { const r = await stub.fetch("https://do/state?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { status: r.status, headers: { ...CORS, "content-type": "application/json" } }); }

@@ -52,6 +52,24 @@ function duration(iso) {
   if (h < 24) return h + " س " + m + " د";
   return Math.floor(h / 24) + " ي " + (h % 24) + " س";
 }
+function elapsedStr(iso) {
+  if (!iso) return "—";
+  const t = Date.parse(iso);
+  if (isNaN(t)) return "—";
+  let sec = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
+  const p2 = n => String(n).padStart(2, "0");
+  return h > 0 ? h + ":" + p2(m) + ":" + p2(ss) : p2(m) + ":" + p2(ss);
+}
+function startTicker() {
+  if (window.__tick) clearInterval(window.__tick);
+  const paint = () => document.querySelectorAll("[data-opened]").forEach(el => {
+    el.textContent = elapsedStr(el.dataset.opened);
+  });
+  paint();
+  window.__tick = setInterval(paint, 1000);
+}
+
 function pnlPct(u, qty) {
   if (u === null || u === undefined || !qty) return "—";
   const p = (Number(u) / Number(qty)) * 100;
@@ -218,7 +236,7 @@ function marketBlock(market, m, ledger, startBalance) {
       <td>${money(p.qty_usd)}</td><td>${px(p.entry)}</td>
       <td>${px(p.price)}</td>
       <td>${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
-      <td>${duration(p.opened)}</td>
+      <td dir="ltr" style="font-variant-numeric:tabular-nums" data-opened="${esc(p.opened || "")}">${elapsedStr(p.opened)}</td>
       <td><a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + p.tf, "/close " + market + " " + p.tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق الآن</a></td>
     </tr>`).join("") : `<tr><td colspan="10" class="dim">لا صفقات مفتوحة الآن في هذا السوق</td></tr>`;
 
@@ -232,8 +250,8 @@ function marketBlock(market, m, ledger, startBalance) {
       </div>
       <div style="text-align:left">
         <div class="dim" style="font-size:12.5px">كل الوقت — صفقات مغلقة</div>
-        <div style="font-size:18px;font-weight:700;margin-top:2px">
-          <span class="up">${wins} رابحة</span> · <span class="down">${losses} خاسرة</span>
+        <div style="font-size:18px;font-weight:700;margin-top:2px" dir="ltr">
+          <span class="up">Wins ${wins}</span> <span class="dim">|</span> <span class="down">Losses ${losses}</span>
         </div>
         <div class="dim" style="font-size:12px">${closed ? "نسبة الربح " + pct(wr) : "لا صفقات مغلقة بعد"}</div>
       </div>
@@ -244,6 +262,7 @@ function marketBlock(market, m, ledger, startBalance) {
       <tr><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>مبلغ الدخول</th><th>سعر الدخول</th><th>السعر الآن</th><th>الربح/الخسارة</th><th>%</th><th>المدة</th><th></th></tr>
       ${posRows}
     </table></div>
+    <div class="muted" style="margin-top:8px">عمود «المدة» عدّاد حقيقي يعمل كل ثانية (ساعة:دقيقة:ثانية) منذ لحظة الدخول. البوت حالياً <b>لا يحدد مدة قصوى للصفقة</b>، فمفيش عدّاد تنازلي — الصفقة تُغلق بالوقف أو الهدف أو بزر «إغلاق الآن».</div>
     <div class="note" style="margin-top:10px">
       <b>لو أغلقت الصفقة الآن وهي رابحة:</b> تُغلق بسعر السوق الحالي فوراً، ويُضاف الربح (أو الخسارة) إلى رصيد الإطار الوهمي،
       ويتوقف وقف الخسارة والهدف الخاص بالبوت عن هذه الصفقة، ويتحرر مكانها لدخول جديد. والسجل يحتفظ بالصفقة كاملة.
@@ -289,6 +308,7 @@ async function renderMarket(market) {
   }).join("");
 
   $("#view").innerHTML = head + marketBlock(market, m, ledger, latest.start_balance) + sections;
+  startTicker();
   drawChart($("#chart"), hist, [market]);
   const lastP = hist.length ? hist[hist.length - 1] : null;
   if (lastP) $("#chartinfo").textContent = `${hist.length} نقطة · آخر قيمة ${money(lastP[market])}`;

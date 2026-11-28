@@ -148,6 +148,7 @@ def _trade_pass(market, state, allow_entries=True):
                     "genome": g["id"], "gen": g.get("gen"),
                     "reason": t.get("reason"), "pnl": t.get("pnl"),
                     "fees": t.get("fees"), "swap": t.get("swap"),
+                    "qty_usd": t.get("qty_usd"),
                     "entry": t.get("entry"), "exit": t.get("exit"),
                     "why": ("خروج بسبب %s — الصافي %.2f$ (عمولة %.2f$%s)"
                             % ({"stop": "وقف الخسارة", "stop-live": "وقف (سعر حي)",
@@ -222,7 +223,7 @@ def _trade_pass(market, state, allow_entries=True):
                         "entry_min": g.get("entry_min"),
                         "agreeing": agreeing,
                         "price_mid": round(float(q["mid"]), 8),
-                        "entry_fill": pos["entry"],
+                        "entry_fill": pos["entry"], "qty_usd": pos.get("qty_usd"),
                         "why": ("إشارة %s بقوة %.2f (حد الدخول %.2f) مع %d أدوات متفقة (%s)"
                                 % ("شراء" if side == 1 else "بيع", abs(float(score)),
                                    float(g.get("entry_min") or 0), len(agreeing),

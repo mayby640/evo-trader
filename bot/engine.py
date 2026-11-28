@@ -138,3 +138,15 @@ def unrealized(acct, quotes):
                                pos["side"], q)
         total += pos["side"] * (fill - pos["entry"]) / pos["entry"] * pos["qty_usd"]
     return round(total, 2)
+
+def stats(acct):
+    closed = acct.get("closed", [])
+    wins = sum(1 for t in closed if t["pnl"] > 0)
+    losses = sum(1 for t in closed if t["pnl"] <= 0)
+    return {
+        "balance": acct.get("balance", 1000.0),
+        "trades": len(closed), "wins": wins, "losses": losses,
+        "winrate": round(wins / len(closed) * 100, 1) if closed else 0.0,
+        "pnl_total": round(sum(t["pnl"] for t in closed), 2),
+        "open": len(acct.get("positions", [])),
+    }

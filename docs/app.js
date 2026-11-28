@@ -215,6 +215,31 @@ function tfSection(market, tf, a) {
   </div>`;
 }
 
+function decisionsCard(market, decisions) {
+  const rows = (decisions || []).slice().reverse().slice(0, 40).map(d => {
+    const isEntry = d.kind === "entry";
+    const pnl = (d.pnl === undefined || d.pnl === null) ? "" : signed(d.pnl);
+    return `<tr>
+      <td style="white-space:nowrap">${ts(d.ts)}</td>
+      <td>${isEntry ? '<span class="up">دخول</span>' : '<span class="down">خروج</span>'}</td>
+      <td dir="ltr">${esc(d.tf)}</td>
+      <td>${esc(d.symbol)}</td>
+      <td>${sideTxt(d.side)}</td>
+      <td style="white-space:normal;max-width:520px">${esc(d.why || "")}</td>
+      <td dir="ltr">${esc(d.genome || "")}${d.gen !== undefined && d.gen !== null ? " (g" + d.gen + ")" : ""}</td>
+      <td>${pnl}</td>
+    </tr>`;
+  }).join("");
+  return `<div class="card">
+    <h2>ليه دخلت وليه خرجت <span class="pill">Decision log ${(decisions || []).length}</span></h2>
+    <div class="muted">سجل دائم لكل قرار: سبب الدخول (قوة الإشارة، حد الدخول، الأدوات المتفقة، الجينوم) وسبب الخروج (وقف/هدف/مدة/يدوي) والصافي بعد التكاليف. يُحفظ كبيانات تدريب.</div>
+    <div class="tablewrap" style="margin-top:10px"><table>
+      <tr><th>الوقت</th><th>النوع</th><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>المنطق / السبب</th><th>الجينوم</th><th>الصافي</th></tr>
+      ${rows || '<tr><td colspan="8" class="dim">لا قرارات مسجّلة بعد — يبدأ التسجيل مع أول دورة تشغيل بعد النشر</td></tr>'}
+    </table></div>
+  </div>`;
+}
+
 function historyTable(ledger) {
   if (!ledger || !ledger.length) {
     return `<div class="dim" style="padding:10px 0">لا صفقات مغلقة بعد. السجل لا يُحذف أبداً — كل صفقة مغلقة تُضاف إليه.</div>`;
@@ -341,7 +366,8 @@ async function renderMarket(market) {
     return tfSection(market, tf, a);
   }).join("");
 
-  $("#view").innerHTML = head + marketBlock(market, m, ledger, latest.start_balance) + sections;
+  $("#view").innerHTML = head + marketBlock(market, m, ledger, latest.start_balance)
+    + decisionsCard(market, m.decisions) + sections;
   startTicker();
   startLive(market, m.positions || []);
   drawChart($("#chart"), hist, [market]);

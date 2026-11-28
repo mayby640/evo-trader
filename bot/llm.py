@@ -87,9 +87,14 @@ def review(summary, headlines):
             body = he.read().decode("utf-8", "replace")[:300]
             raise RuntimeError("HTTP %s: %s" % (he.code, body))
         data = json.loads(raw)
-        content = data["choices"][0]["message"]["content"]
+        choices = data.get("choices") or [{}]
+        content = choices[0].get("message", {}).get("content") or ""
         m = re.search(r"\{.*\}", content, re.S)
-        return json.loads(m.group(0) if m else content)
+        try:
+            return json.loads(m.group(0) if m else content)
+        except json.JSONDecodeError:
+            raise RuntimeError("unparseable content, raw response: %r"
+                               % (raw[:400],))
 
     try:
         try:

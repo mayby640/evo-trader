@@ -24,7 +24,7 @@ function sideTxt(s) {
   return '<span class="dim">لا إشارة</span>';
 }
 function confBar(v) {
-  const n = Math.max(0, Math.min(100, Number(v) || 0));
+  const n = Math.max(0, Math.min(99, Number(v) || 0));
   const color = n >= 70 ? "#31c48d" : (n >= 45 ? "#e3b341" : "#6b7793");
   return `<div class="conf"><div class="bar"><span style="width:${n}%;background:${color}"></span></div>
     <span style="font-size:12px;color:#93a0bd">${n}%</span></div>`;
@@ -43,7 +43,7 @@ async function getJSON(path) {
 }
 
 function drawChart(el, hist, keys) {
-  const W = 800, H = 200, pad = 28;
+  const W = 800, H = 200, pad = 34;
   if (!el) return;
   if (!hist || !hist.length) {
     el.innerHTML = `<text x="16" y="100" fill="#93a0bd" font-size="13">لا توجد نقاط بعد — يبدأ المنحنى بعد أول تحديث</text>`;
@@ -61,8 +61,8 @@ function drawChart(el, hist, keys) {
   let out = `<line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="#26314f"/>
     <line x1="${pad}" y1="${pad}" x2="${pad}" y2="${H - pad}" stroke="#26314f"/>
     <text x="${W - pad}" y="${H - 8}" fill="#93a0bd" font-size="11" text-anchor="end">${esc(ts(hist[0].ts))} →</text>
-    <text x="2" y="${pad + 4}" fill="#93a0bd" font-size="11">${Math.round(max)}$</text>
-    <text x="2" y="${H - pad}" fill="#93a0bd" font-size="11">${Math.round(min)}$</text>`;
+    <text x="6" y="${pad + 4}" fill="#93a0bd" font-size="10" text-anchor="start">${Math.round(max)}$</text>
+    <text x="6" y="${H - pad}" fill="#93a0bd" font-size="10" text-anchor="start">${Math.round(min)}$</text>`;
   for (const k of keys) {
     const pts = hist.map((p, i) => (p[k] == null ? null : [x(i), y(Number(p[k]))])).filter(Boolean);
     if (!pts.length) continue;
@@ -126,7 +126,7 @@ function tfSection(market, tf, a) {
 
   return `<div class="card" id="tf-${tf}">
     <div class="tfhead">
-      <h2 style="margin:0">إطار ${esc(tf)} <span class="pill ${a.paused ? "off" : "on"}">${a.paused ? "متوقف" : "يعمل"}</span></h2>
+      <h2 style="margin:0">إطار <span dir="ltr">${esc(tf)}</span> <span class="pill ${a.paused ? "off" : "on"}">${a.paused ? "متوقف" : "يعمل"}</span></h2>
       <div>${toggle}</div>
     </div>
     <div class="tfstats" style="margin-top:8px">
@@ -138,6 +138,7 @@ function tfSection(market, tf, a) {
       <span>البطل <b>${a.champion ? esc(a.champion.id) + " (جيل " + a.champion.gen + ")" : "—"}</b></span>
     </div>
     <h2 style="margin-top:16px;font-size:14px">الفرص والإشارات <span class="pill">Signals</span></h2>
+    <div class="muted" style="margin:-4px 0 8px">الثقة محسوبة من قوة الإشارة نسبة إلى حد الدخول (٦٠٪ = عند الحد تماماً، وأعلى يعني إشارة أقوى).</div>
     <div class="tablewrap"><table>
       <tr><th>الرمز</th><th>الإشارة</th><th>الثقة</th><th>القوة</th><th>السعر</th><th>الأدوات المتفقة</th></tr>
       ${sigRows}

@@ -1,0 +1,215 @@
+// evo-cfbot: variant 4. Paper trading only, never sends an order anywhere.
+// Runs the SAME rules as the Python bot (costs, genome signals, sizing, ATR stops) but
+// watches stops/targets/trailing every minute on live quotes. It follows variant 3's
+// champion genome per timeframe (it does not evolve on its own).
+const SEED_SHA = "43ca3c790cabec8d29bfc7e139d3357a25b603a1";
+const GENOME_URL = m => `https://raw.githubusercontent.com/mayby640/evo-trader/main/variants/v3/state/${m}/state.json`;
+const SEED_URL = m => `https://raw.githubusercontent.com/mayby640/evo-trader/${SEED_SHA}/variants/v3/state/${m}/state.json`;
+const BIN = "https://api.binance.us";
+const CRYPTO_SYMBOLS = ["BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","AVAXUSDT","LINKUSDT","TRXUSDT","DOTUSDT","LTCUSDT","NEARUSDT","UNIUSDT","ATOMUSDT","SUIUSDT"];
+const TF_MS = {"5m":300000,"15m":900000,"1h":3600000,"4h":14400000,"1d":86400000};
+const FILTER_TF = {"5m":"15m","15m":"1h","1h":"4h","4h":"1d","1d":"self"};
+const TF_ORDER = ["1d","4h","1h","15m","5m"];
+const MAX_POSITIONS = 4, MIN_AGREE = 3, TASKS_PER_TICK = 8;
+const FEE = 0.001, SLIP_IN = 1.0, SLIP_OUT = 2.0;
+
+const rnd = (x, n) => { const k = 10 ** n; return Math.round(x * k) / k; };
+const iso = d => new Date(d).toISOString().replace(/\.\d+Z$/, "Z");
+
+// ---------- indicators (ports of bot/indicators.py) ----------
+function ema(v, p) { const o = new Array(v.length).fill(null); if (!v.length) return o; const k = 2 / (p + 1); let e = v[0]; o[0] = e; for (let i = 1; i < v.length; i++) { e = v[i] * k + e * (1 - k); o[i] = e; } return o; }
+function sma(v, p) { const o = new Array(v.length).fill(null); let s = 0; for (let i = 0; i < v.length; i++) { s += v[i]; if (i >= p) s -= v[i - p]; if (i >= p - 1) o[i] = s / p; } return o; }
+function rsi(c, p = 14) { const n = c.length, o = new Array(n).fill(null); if (n < p + 1) return o; const g = [], l = []; for (let i = 1; i < n; i++) { g.push(Math.max(c[i] - c[i - 1], 0)); l.push(Math.max(c[i - 1] - c[i], 0)); }
+  let ag = g.slice(0, p).reduce((a, b) => a + b, 0) / p, al = l.slice(0, p).reduce((a, b) => a + b, 0) / p; let rs = al ? ag / al : 100; o[p] = 100 - 100 / (1 + rs);
+  for (let i = p; i < g.length; i++) { ag = (ag * (p - 1) + g[i]) / p; al = (al * (p - 1) + l[i]) / p; rs = al ? ag / al : 100; o[i + 1] = 100 - 100 / (1 + rs); } return o; }
+function macd(c, f = 12, s = 26, sg = 9) { const ef = ema(c, f), es = ema(c, s); const line = ef.map((x, i) => (x !== null && es[i] !== null) ? x - es[i] : null);
+  const valid = line.filter(x => x !== null); const sv = ema(valid, sg); const sig = new Array(line.length - valid.length).fill(null).concat(sv);
+  const hist = line.map((x, i) => (x !== null && sig[i] !== null) ? x - sig[i] : null); return [line, sig, hist]; }
+function bollinger(c, p = 20, mult = 2) { const mid = sma(c, p), up = new Array(c.length).fill(null), lo = new Array(c.length).fill(null);
+  for (let i = p - 1; i < c.length; i++) { const w = c.slice(i - p + 1, i + 1), m = mid[i]; const sd = Math.sqrt(w.reduce((a, x) => a + (x - m) ** 2, 0) / p); up[i] = m + mult * sd; lo[i] = m - mult * sd; } return [mid, up, lo]; }
+function stoch(h, l, c, kp = 14, dp = 3) { const n = c.length, k = new Array(n).fill(null);
+  for (let i = kp - 1; i < n; i++) { const hh = Math.max(...h.slice(i - kp + 1, i + 1)), ll = Math.min(...l.slice(i - kp + 1, i + 1)); k[i] = hh === ll ? 50 : (c[i] - ll) / (hh - ll) * 100; }
+  const valid = k.filter(x => x !== null); const dv = sma(valid, dp); return [k, new Array(n - valid.length).fill(null).concat(dv)]; }
+function atr(h, l, c, p = 14) { const n = c.length, o = new Array(n).fill(null); if (n < p + 1) return o; const trs = [];
+  for (let i = 1; i < n; i++) trs.push(Math.max(h[i] - l[i], Math.abs(h[i] - c[i - 1]), Math.abs(l[i] - c[i - 1])));
+  let a = trs.slice(0, p).reduce((x, y) => x + y, 0) / p; o[p] = a; for (let i = p; i < trs.length; i++) { a = (a * (p - 1) + trs[i]) / p; o[i + 1] = a; } return o; }
+function adx(h, l, c, p = 14) { const n = c.length, ao = new Array(n).fill(null), pdi = new Array(n).fill(null), mdi = new Array(n).fill(null); if (n < p * 2) return [ao, pdi, mdi];
+  const tr = [0], pdm = [0], mdm = [0];
+  for (let i = 1; i < n; i++) { const up = h[i] - h[i - 1], dn = l[i - 1] - l[i]; pdm.push(up > dn && up > 0 ? up : 0); mdm.push(dn > up && dn > 0 ? dn : 0); tr.push(Math.max(h[i] - l[i], Math.abs(h[i] - c[i - 1]), Math.abs(l[i] - c[i - 1]))); }
+  const wilder = (vals, q) => { const o = new Array(vals.length).fill(null); let s = vals.slice(1, q + 1).reduce((a, b) => a + b, 0); o[q] = s; for (let i = q + 1; i < vals.length; i++) { s = s - s / q + vals[i]; o[i] = s; } return o; };
+  const st = wilder(tr, p), sp = wilder(pdm, p), sm = wilder(mdm, p), dx = new Array(n).fill(null);
+  for (let i = 0; i < n; i++) if (st[i]) { pdi[i] = 100 * sp[i] / st[i]; mdi[i] = 100 * sm[i] / st[i]; const t = pdi[i] + mdi[i]; dx[i] = t === 0 ? 0 : 100 * Math.abs(pdi[i] - mdi[i]) / t; }
+  const vd = dx.filter(x => x !== null); if (vd.length >= p) { let a = vd.slice(0, p).reduce((x, y) => x + y, 0) / p; const idx = n - vd.length + p - 1; ao[idx] = a; for (let j = p; j < vd.length; j++) { a = (a * (p - 1) + vd[j]) / p; ao[idx + (j - p + 1)] = a; } }
+  return [ao, pdi, mdi]; }
+function obv(c, v) { const o = new Array(c.length).fill(0); for (let i = 1; i < c.length; i++) o[i] = c[i] > c[i - 1] ? o[i - 1] + v[i] : c[i] < c[i - 1] ? o[i - 1] - v[i] : o[i - 1]; return o; }
+function roc(c, p = 10) { const o = new Array(c.length).fill(null); for (let i = p; i < c.length; i++) { const b = c[i - p]; if (b) o[i] = (c[i] - b) / b * 100; } return o; }
+const last = s => (s.length && s[s.length - 1] !== null) ? s[s.length - 1] : null;
+
+// ---------- genome signal (port of bot/genome.py; news tool abstains) ----------
+function vote(name, p, x) {
+  const { c, h, l, v } = x;
+  if (name === "ema_trend") { const f = last(ema(c, p.fast | 0)), s = last(ema(c, p.slow | 0)); if (f === null || s === null) return 0; return f > s ? 1 : f < s ? -1 : 0; }
+  if (name === "rsi") { const r = last(rsi(c, p.period | 0)); if (r === null) return 0; if ((p.mode || "rev") === "rev") { if (r < p.lo) return 1; if (r > p.hi) return -1; } else { if (r > p.hi - 15) return 1; if (r < p.lo + 15) return -1; } return 0; }
+  if (name === "macd") { const hist = macd(c, p.fast | 0, p.slow | 0, p.signal | 0)[2].filter(z => z !== null); if (hist.length < 2) return 0; const scale = Math.abs(c[c.length - 1]) * 0.001 || 1e-9; const a = hist[hist.length - 1], b = hist[hist.length - 2]; if (a > scale && a > b) return 1; if (a < -scale && a < b) return -1; return 0; }
+  if (name === "bollinger") { const [, up, lo] = bollinger(c, p.period | 0, +p.mult); const u = up[up.length - 1]; if (u === null) return 0; const z = c[c.length - 1]; if (z < lo[lo.length - 1]) return 1; if (z > u) return -1; return 0; }
+  if (name === "stoch") { const [k, d] = stoch(h, l, c, p.k | 0, p.d | 0); const a = k[k.length - 1], b = d[d.length - 1]; if (a === null || b === null) return 0; if (a < 20 && a > b) return 1; if (a > 80 && a < b) return -1; return 0; }
+  if (name === "adx") { const [a, pp, m] = adx(h, l, c, p.period | 0); const i = a.length - 1; if (a[i] === null || pp[i] === null) return 0; if (a[i] < p.min) return 0; return pp[i] > m[i] ? 1 : -1; }
+  if (name === "obv") { const e = ema(obv(c, v), p.period | 0); const n = e.length; if (n < 6 || e[n - 1] === null || e[n - 6] === null) return 0; return e[n - 1] > e[n - 6] ? 1 : e[n - 1] < e[n - 6] ? -1 : 0; }
+  if (name === "roc") { const r = last(roc(c, p.period | 0)); if (r === null) return 0; return r > 0.3 ? 1 : r < -0.3 ? -1 : 0; }
+  return 0; // "news": no headline feed on the edge, abstains
+}
+function filterTrend(fc) { const c = fc.map(k => k.c); if (c.length < 55) return 0; const f = last(ema(c, 20)), s = last(ema(c, 50)); if (f === null || s === null) return 0; return f > s ? 1 : -1; }
+function signal(g, kl, fkl) {
+  const x = { c: kl.map(k => k.c), h: kl.map(k => k.h), l: kl.map(k => k.l), v: kl.map(k => k.v) };
+  let total = 0; const votes = {};
+  for (const [n, p] of Object.entries(g.tools)) { let z = 0; try { z = vote(n, p, x); } catch (e) { z = 0; } votes[n] = z; total += z; }
+  if (total === 0) return [null, 0, []];
+  const side = total > 0 ? 1 : -1; const agreeing = Object.keys(votes).filter(n => votes[n] === side);
+  if (Math.abs(total) < g.entry_min || agreeing.length < MIN_AGREE) return [null, total, agreeing];
+  const ft = filterTrend(fkl); if (ft !== 0 && ft !== side) return [null, total, agreeing];
+  return [side, total, agreeing];
+}
+function curAtr(kl, p = 14) { const a = last(atr(kl.map(k => k.h), kl.map(k => k.l), kl.map(k => k.c), p)); return a || kl[kl.length - 1].c * 0.01; }
+
+// ---------- costs (port of bot/costs.py, crypto) ----------
+function entryFill(side, q) { let { bid, ask, mid } = q; if (!bid || !ask || ask <= bid) { bid = mid * 0.9999; ask = mid * 1.0001; } return (side === 1 ? ask : bid) + side * mid * SLIP_IN / 10000; }
+function exitFill(side, q) { let { bid, ask, mid } = q; if (!bid || !ask || ask <= bid) { bid = mid * 0.9999; ask = mid * 1.0001; } return (side === 1 ? bid : ask) - side * mid * SLIP_OUT / 10000; }
+
+// ---------- data ----------
+async function jget(url) { const r = await fetch(url, { headers: { "user-agent": "evo-cfbot/1.0" } }); if (!r.ok) throw new Error(url.slice(0, 60) + " " + r.status); return r.json(); }
+function parseK(raw) { return raw.map(k => ({ t: +k[0], o: +k[1], h: +k[2], l: +k[3], c: +k[4], v: +k[5] })); }
+function resample4h(c) { const P = 14400000, out = []; let cur = null; for (const k of c) { const b = Math.floor(k.t / P) * P; if (!cur || cur.t !== b) { cur = { t: b, o: k.o, h: k.h, l: k.l, c: k.c, v: k.v }; out.push(cur); } else { cur.h = Math.max(cur.h, k.h); cur.l = Math.min(cur.l, k.l); cur.c = k.c; cur.v += k.v; } } return out.length > 1 ? out.slice(1) : out; }
+async function klines(sym, tf) {
+  if (tf === "4h") return resample4h(parseK(await jget(`${BIN}/api/v3/klines?symbol=${sym}&interval=1h&limit=800`)));
+  return parseK(await jget(`${BIN}/api/v3/klines?symbol=${sym}&interval=${tf}&limit=200`));
+}
+async function quotes(syms) {
+  const out = {};
+  const arr = await jget(`${BIN}/api/v3/ticker/bookTicker?symbols=${encodeURIComponent(JSON.stringify(syms))}`);
+  for (const d of arr) { const bid = +d.bidPrice, ask = +d.askPrice; if (bid > 0 && ask > 0) out[d.symbol] = { bid, ask, mid: (bid + ask) / 2 }; }
+  return out;
+}
+
+// ---------- paper broker ----------
+function closePos(acct, pos, q, reason, nowIso) {
+  const fill = exitFill(pos.side, q);
+  const gross = pos.side * (fill - pos.entry) / pos.entry * pos.qty_usd;
+  const fees = pos.qty_usd * (pos.fee || 0) * 2;
+  const pnl = rnd(gross - fees, 2);
+  acct.balance = rnd(acct.balance + pnl, 2);
+  const rec = { symbol: pos.symbol, side: pos.side, entry: pos.entry, entry_mid: pos.entry_mid, exit: rnd(fill, 8), exit_mid: rnd(q.mid, 8), qty_usd: pos.qty_usd, pnl, pnl_pct: rnd(pnl / pos.qty_usd * 100, 3), fees: rnd(fees, 4), swap: 0, gross: rnd(gross, 4), opened: pos.opened, closed: nowIso, reason, tools: pos.tools || [] };
+  acct.closed.push(rec); if (acct.closed.length > 300) acct.closed = acct.closed.slice(-300);
+  acct.positions = acct.positions.filter(p => p !== pos);
+  return rec;
+}
+function heldCandles(pos, tf, now) { const ms = TF_MS[tf]; const om = Date.parse(pos.opened); return Math.floor(now / ms) - Math.floor(om / ms); }
+function watch(st, qs, now, nowIso) {
+  const closed = [];
+  for (const [tf, acct] of Object.entries(st.accounts)) for (const pos of [...acct.positions]) {
+    const q = qs[pos.symbol]; if (!q) continue; const live = q.mid; let lvl = null, why = null;
+    if (pos.side === 1) { if (live <= pos.stop) { lvl = pos.stop; why = "stop-live"; } else if (live >= pos.target) { lvl = pos.target; why = "target-live"; } }
+    else { if (live >= pos.stop) { lvl = pos.stop; why = "stop-live"; } else if (live <= pos.target) { lvl = pos.target; why = "target-live"; } }
+    if (!why && pos.trail) {
+      if (pos.side === 1 && live > pos.best) { pos.best = live; pos.stop = Math.max(pos.stop, rnd(pos.best - (pos.target - pos.entry) * 0.5, 8)); st.dirty = true; }
+      else if (pos.side === -1 && live < pos.best) { pos.best = live; pos.stop = Math.min(pos.stop, rnd(pos.best + (pos.entry - pos.target) * 0.5, 8)); st.dirty = true; }
+    }
+    if (!why && heldCandles(pos, tf, now) >= pos.max_hold) { lvl = live; why = "timeout"; }
+    if (!why) continue;
+    let mid = lvl; if (why === "stop-live") mid = pos.side === 1 ? Math.min(lvl, live) : Math.max(lvl, live); if (why === "timeout") mid = live;
+    const rec = closePos(acct, pos, { bid: q.bid, ask: q.ask, mid }, why, nowIso); rec.tf = tf; closed.push(rec); st.dirty = true;
+  }
+  return closed;
+}
+
+// ---------- the durable object holding the state ----------
+export class Bot {
+  constructor(state, env) { this.s = state; this.env = env; this.busy = false; }
+  async load(market) {
+    let st = await this.s.storage.get("st:" + market);
+    if (!st) {
+      const seed = await jget(SEED_URL(market));
+      st = { version: 1, market, started: iso(Date.now()), accounts: {}, follows: {}, meta: { runs: 0, last_candle: {}, ticks: 0, errors: 0, last_run: null, genomes_at: 0 }, decisions: [] };
+      for (const [tf, a] of Object.entries(seed.accounts)) st.accounts[tf] = { balance: a.balance, positions: a.positions, closed: [] };
+      st.dirty = true;
+    }
+    return st;
+  }
+  async genomes(st, market, now) {
+    if (now - st.meta.genomes_at < 600000 && st.genomes) return;
+    const g = await jget(GENOME_URL(market)); const byId = {}; for (const x of g.population) byId[x.id] = x;
+    st.genomes = {}; st.follows = {};
+    for (const [tf, id] of Object.entries(g.champions)) if (byId[id]) { st.genomes[tf] = byId[id]; st.follows[tf] = id; }
+    st.meta.genomes_at = now; st.dirty = true;
+  }
+  async tick(market) {
+    if (this.busy) return { skipped: "busy" }; this.busy = true;
+    const t0 = Date.now(); const out = { market };
+    try {
+      const now = Date.now(), nowIso = iso(now);
+      const st = await this.load(market);
+      try { await this.genomes(st, market, now); } catch (e) { out.genome_err = String(e); }
+      const syms = CRYPTO_SYMBOLS; const qs = await quotes(syms);
+      // 1) per-minute watch of own open positions
+      const closed = watch(st, qs, now, nowIso); out.closed = closed.map(c => c.tf + ":" + c.symbol + ":" + c.reason);
+      // 2) entries on fresh candles (bounded work per tick)
+      let tasks = 0; const cache = {}; out.opened = [];
+      const first = !st.meta.initialised;
+      for (const tf of TF_ORDER) {
+        const g = st.genomes && st.genomes[tf]; const acct = st.accounts[tf]; if (!g || !acct) continue;
+        const cur = Math.floor(now / TF_MS[tf]) * TF_MS[tf];
+        for (const sym of syms) {
+          const key = tf + ":" + sym; if (st.meta.last_candle[key] === cur) continue;
+          if (first) { st.meta.last_candle[key] = cur; st.dirty = true; continue; } // start: do not mass-enter on old candles
+          if (tasks >= TASKS_PER_TICK) break;
+          tasks++; st.meta.last_candle[key] = cur; st.dirty = true;
+          if (now - cur > Math.max(TF_MS[tf] * 0.6, 300000) && tf === "5m") continue; // too late for this 5m candle
+          let kl, fkl; const ftf = FILTER_TF[tf];
+          try {
+            kl = cache[sym + tf] || (cache[sym + tf] = await klines(sym, tf));
+            fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await klines(sym, ftf)));
+          } catch (e) { out.kerr = String(e); st.meta.last_candle[key] = null; continue; }
+          if (kl.length < 60) continue;
+          if (acct.positions.some(p => p.symbol === sym) || acct.positions.length >= MAX_POSITIONS || acct.paused) continue;
+          const [side, score, agreeing] = signal(g, kl, fkl); if (side === null) continue;
+          const q = qs[sym]; if (!q) continue;
+          const a = curAtr(kl); const qty = rnd(acct.balance * g.size_pct, 2); if (qty < 5) continue;
+          const fill = entryFill(side, q);
+          const pos = { id: g.id + "-" + nowIso.replace(/:/g, "").slice(0, 15), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * a, 8), target: rnd(fill + side * g.target_atr * a, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: FEE, market };
+          acct.positions.push(pos); out.opened.push(tf + ":" + sym);
+          st.decisions.push({ ts: nowIso, kind: "entry", tf, symbol: sym, side, genome: g.id, score, agreeing }); st.decisions = st.decisions.slice(-100);
+        }
+      }
+      if (first) st.meta.initialised = true;
+      st.meta.ticks++; st.meta.last_run = nowIso; out.ms = Date.now() - t0; out.tasks = tasks;
+      // persist only on change (+ a heartbeat every 30 min) to stay far below write limits
+      if (st.dirty || now - (st.meta.saved_at || 0) > 1800000) { delete st.dirty; st.meta.saved_at = now; await this.s.storage.put("st:" + market, st); }
+      return out;
+    } catch (e) {
+      out.error = String(e); try { const st = await this.s.storage.get("st:" + market); if (st) { st.meta.errors++; st.meta.last_error = String(e).slice(0, 200); await this.s.storage.put("st:" + market, st); } } catch (_) {}
+      return out;
+    } finally { this.busy = false; }
+  }
+  async fetch(req) {
+    const u = new URL(req.url); const market = u.searchParams.get("market") || "crypto";
+    if (u.pathname === "/tick") { const r = await this.tick(market); await this.s.storage.put("last:" + market, { at: iso(Date.now()), r }); return Response.json(r); }
+    if (u.pathname === "/mark") { await this.s.storage.put("mark", { at: u.searchParams.get("at"), err: u.searchParams.get("err"), now: iso(Date.now()) }); return Response.json({}); }
+    if (u.pathname === "/lastmark") return Response.json(await this.s.storage.get("mark") || {});
+    if (u.pathname === "/last") return Response.json(await this.s.storage.get("last:" + market) || {});
+    const st = await this.s.storage.get("st:" + market);
+    if (!st) return Response.json({ missing: true }, { status: 404 });
+    return Response.json({ version: st.version, market, started: st.started, accounts: st.accounts, follows: st.follows, meta: { runs: st.meta.ticks, ticks: st.meta.ticks, errors: st.meta.errors, last_error: st.meta.last_error, last_run: st.meta.last_run }, decisions: st.decisions.slice(-30) });
+  }
+}
+
+const CORS = { "access-control-allow-origin": "*", "cache-control": "no-store" };
+export default {
+  async scheduled(event, env, ctx) { const stub = env.BOT.get(env.BOT.idFromName("main")); ctx.waitUntil((async () => { try { await stub.fetch("https://do/mark?at=" + Date.now()); await stub.fetch("https://do/tick?market=crypto"); } catch (e) { await stub.fetch("https://do/mark?err=" + encodeURIComponent(String(e))); } })()); },
+  async fetch(req, env) {
+    const u = new URL(req.url); const stub = env.BOT.get(env.BOT.idFromName("main"));
+    if (u.pathname === "/state") { const r = await stub.fetch("https://do/state?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { status: r.status, headers: { ...CORS, "content-type": "application/json" } }); }
+    if (u.pathname === "/mark") { const r = await stub.fetch("https://do/lastmark"); return new Response(r.body, { headers: CORS }); }
+    if (u.pathname === "/status") { const r = await stub.fetch("https://do/last?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }
+    if (u.pathname === "/tick" && u.searchParams.get("dry")) return new Response("use cron", { status: 405 });
+    return new Response("evo-cfbot: paper trading competitor. GET /state?market=crypto", { headers: CORS });
+  },
+};

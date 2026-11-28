@@ -102,6 +102,9 @@ def market_summary(market, state, cache):
                 "stop": pos.get("stop"), "target": pos.get("target"),
                 "qty_usd": pos.get("qty_usd"), "opened": pos.get("opened"),
                 "price": px, "unrealized": u, "tools": pos.get("tools", []),
+                "hold_candles": pos.get("hold_candles"),
+                "max_hold": pos.get("max_hold"),
+                "fee": pos.get("fee"),
             })
         tf_signals = []
         for sym, sig in (signals.get(tf) or {}).items():

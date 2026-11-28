@@ -87,7 +87,7 @@ function marketCard(key, m, startBalance) {
     <div class="row"><span class="dim">صفقات مفتوحة</span><span>${m.open_positions}</span></div>
     <div class="row"><span class="dim">صفقات مغلقة</span><span>${m.trades} (${pct(m.winrate)} ربح)</span></div>
     <div class="row"><span class="dim">دورات التشغيل</span><span>${m.runs}</span></div>
-    <a class="btn go" href="${key}.html">تفاصيل ${MARKET_AR[key]} ←</a>
+    <a class="btn go" href="#${key}">تفاصيل ${MARKET_AR[key]} ←</a>
   </div>`;
 }
 
@@ -96,7 +96,16 @@ async function renderOverview() {
   const hist = await getJSON("data/history.json").catch(() => []);
   $("#gen").textContent = ts(latest.generated) + " UTC";
   const markets = latest.markets || {};
-  $("#cards").innerHTML = ["crypto", "forex"].map(k => marketCard(k, markets[k], latest.start_balance)).join("");
+  const cards = ["crypto", "forex"].map(k => marketCard(k, markets[k], latest.start_balance)).join("");
+  $("#view").innerHTML = `<div class="grid">${cards}</div>
+    <div class="card">
+      <h2>منحنى الرصيد <span class="pill">Equity curve</span></h2>
+      <svg class="chart" id="chart" viewBox="0 0 800 200" preserveAspectRatio="none"></svg>
+      <div class="legend">
+        <span><span class="dot" style="background:#5b8cff"></span>كريبتو</span>
+        <span><span class="dot" style="background:#31c48d"></span>فوركس</span>
+      </div>
+    </div>`;
   drawChart($("#chart"), hist, ["crypto", "forex"]);
 }
 
@@ -177,7 +186,7 @@ async function renderMarket(market) {
   const ledger = await getJSON("data/trades-" + market + ".json").catch(() => []);
   const m = (latest.markets || {})[market];
   $("#gen").textContent = ts(latest.generated) + " UTC";
-  if (!m || m.missing) { $("#market").innerHTML = '<div class="card dim">لا توجد حالة بعد لهذا السوق.</div>'; return; }
+  if (!m || m.missing) { $("#view").innerHTML = '<div class="card dim">لا توجد حالة بعد لهذا السوق.</div>'; return; }
 
   const acc = m.accounts || {};
   const tfs = Object.keys(acc).sort((a, b) => TF_ORDER.indexOf(a) - TF_ORDER.indexOf(b));
@@ -204,19 +213,32 @@ async function renderMarket(market) {
     return tfSection(market, tf, a);
   }).join("");
 
-  $("#market").innerHTML = head + sections + historySection(market, ledger);
+  $("#view").innerHTML = head + sections + historySection(market, ledger);
   drawChart($("#chart"), hist, [market]);
   const lastP = hist.length ? hist[hist.length - 1] : null;
   if (lastP) $("#chartinfo").textContent = `${hist.length} نقطة · آخر قيمة ${money(lastP[market])}`;
 }
 
-(async function boot() {
+function setActiveTab(view) {
+  document.querySelectorAll("nav a[data-tab]").forEach(a => {
+    a.classList.toggle("active", a.dataset.tab === view);
+  });
+}
+
+async function route() {
+  const raw = (location.hash || "#overview").replace("#", "");
+  const view = (raw === "crypto" || raw === "forex") ? raw : "overview";
+  setActiveTab(view);
   try {
-    const market = document.body.dataset.market;
-    if (market) await renderMarket(market); else await renderOverview();
+    if (view === "overview") await renderOverview();
+    else await renderMarket(view);
   } catch (e) {
-    const el = $("#market") || $("#cards");
+    const el = $("#view");
     if (el) el.innerHTML = '<div class="card err">تعذر تحميل البيانات — قد يكون أول تحديث لم يعمل بعد.</div>';
     console.error(e);
   }
-})();
+}
+
+window.addEventListener("hashchange", route);
+route();
+setInterval(() => { if (!document.hidden) route(); }, 120000);

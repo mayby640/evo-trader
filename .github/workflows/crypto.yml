@@ -32,6 +32,7 @@ jobs:
         run: |
           git config user.name "evo-trader-bot"
           git config user.email "evo-trader-bot@users.noreply.github.com"
+          git rm -r --cached --ignore-unmatch bot/__pycache__ >/dev/null 2>&1 || true
           git add -A
           if git diff --cached --quiet; then
             echo "no changes"
@@ -39,7 +40,12 @@ jobs:
           fi
           git commit -m "crypto state $(date -u +%Y-%m-%dT%H:%MZ) [skip ci]"
           for i in 1 2 3; do
-            git pull --rebase --autostash && git push && exit 0
+            git fetch origin main
+            if git rebase origin/main; then
+              git push origin HEAD:main && exit 0
+            else
+              git rebase --abort || true
+            fi
             sleep 10
           done
           exit 1

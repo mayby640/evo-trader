@@ -100,10 +100,10 @@ def _filter_candles(tf, sym, candles, tfs):
 def _confidence(score, entry_min):
     """0-99 confidence from the signal strength relative to the entry threshold."""
     try:
-        ratio = abs(float(score)) / max(float(entry_min) * 2.0, 1e-9)
+        ratio = abs(float(score)) / max(float(entry_min), 1e-9)
     except Exception:  # noqa: BLE001
         return 0
-    return int(max(0, min(99, round(ratio * 100))))
+    return int(max(0, min(99, round(ratio * 60))))
 
 
 def _trade_pass(market, state, allow_entries=True):

@@ -247,7 +247,10 @@ function marketBlock(market, m, ledger, startBalance) {
       <td>${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
       <td dir="ltr" style="font-variant-numeric:tabular-nums" data-opened="${esc(p.opened || "")}">${elapsedStr(p.opened)}</td>
       <td dir="ltr" style="font-variant-numeric:tabular-nums">${(() => {const h = holdLeft(p); return h ? h.left + " دورة (~" + h.approx + ")" : '<span class="dim">—</span>';})()}</td>
-      <td><a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + p.tf, "/close " + market + " " + p.tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق الآن</a></td>
+      <td style="white-space:nowrap">
+        <a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + p.tf, "/close " + market + " " + p.tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق الآن</a>
+        <a class="btn go" href="${issueLink("تمديد مدة " + p.symbol + " — " + market + " " + p.tf, "/extend " + market + " " + p.tf + " " + p.symbol + " 96")}" target="_blank" rel="noopener" title="+96 دورة (~24 ساعة إضافية)">+ تمديد</a>
+      </td>
     </tr>`).join("") : `<tr><td colspan="11" class="dim">لا صفقات مفتوحة الآن في هذا السوق</td></tr>`;
 
   return `<div class="card" id="market-${market}">
@@ -280,6 +283,7 @@ function marketBlock(market, m, ledger, startBalance) {
       <b>فرق الإغلاق المبكر بين كريبتو وفوركس:</b>
       <br>• <b>السعر:</b> كريبتو = سعر Binance الحي 24/7. فوركس = سعر Yahoo، وفي الويكند السوق مقفول فالسعر بيكون آخر سعر الجمعة — يعني «إغلاق الآن» على فوركس نهاية الأسبوع يحقق الربح/الخسارة على سعر قديم مش سعر حقيقي. لو السعر مش متاح أصلاً، الإغلاق بيترفض ومفيش أي تغيير في الدفتر.
       <br>• <b>العمولة:</b> تُخصم ذهاب وعودة عند الإغلاق: كريبتو 0.1% لكل جهة (0.24$ على صفقة 120$)، فوركس 0.02% لكل جهة (0.048$ على صفقة 120$). يعني إغلاق كريبتو أغلى 5 أضعاف.
+      <br>• <b>تمديد المدة:</b> زر «+ تمديد» بيزوّد 96 دورة (~24 ساعة على إيقاع 15 دقيقة للدورة) على الحد الأقصى للصفقة، فالصفقة تفضل مفتوحة أطول بدل ما تتقفل بالوقت. وعدّاد «المتبقي» بيتحدّث بعد التمديد.
       <br>• <b>السبريد/الانزلاق:</b> غير محسوب في السوقين — العمولة الثابتة هي كل التكلفة، فنتائج فوركس الورقية متفائلة شوية.
     </div>
     <div class="note" style="margin-top:10px">

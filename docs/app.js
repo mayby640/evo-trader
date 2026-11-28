@@ -131,8 +131,8 @@ function holdLeft(p) {
   const mh = Number(p.max_hold), hc = Number(p.hold_candles);
   if (!mh || isNaN(mh)) return null;
   const left = Math.max(0, mh - (isNaN(hc) ? 0 : hc));
-  // the bot counts one "candle" per run; keep-alive runs ~every 15 min
-  const mins = left * 15;
+  // GitHub bots count one "candle" per run (~15 min); the Cloudflare bot counts real candles of the timeframe
+  const mins = Math.round(left * (p.tf_ms ? p.tf_ms / 60000 : 15));
   const h = Math.floor(mins / 60), m = mins % 60;
   return {left: left, approx: h > 0 ? h + ":" + String(m).padStart(2, "0") + " س" : m + " د"};
 }
@@ -167,7 +167,22 @@ function ts(iso) {
 let VAR = "";
 function dp(path) { return VAR ? path.replace("data/", "data/" + VAR + "/") : path; }
 function hp(key) { return "#" + (VAR ? VAR + (key === "overview" ? "" : "/" + key) : key); }
+const CF_DASH = "https://evo-cfbot.mahmouudelsayd640.workers.dev/dash?market=crypto";
+let __cf = {t: 0, d: null};
+async function cfDash() {
+  if (Date.now() - __cf.t < 4000 && __cf.d) return __cf.d;
+  const r = await fetch(CF_DASH + "&t=" + Date.now(), {cache: "no-store"});
+  if (!r.ok) throw new Error("cf dash " + r.status);
+  const d = await r.json(); if (d.missing) throw new Error("cf dash missing");
+  __cf = {t: Date.now(), d: d}; return d;
+}
 async function getJSON(path) {
+  if (VAR === "v4") {
+    if (path === "data/latest.json") { const d = await cfDash(); return {generated: d.generated, start_balance: 1000, markets: {crypto: d.summary, forex: {market: "forex", missing: true}}}; }
+    if (path === "data/history.json") { const d = await cfDash(); return d.history || []; }
+    if (path === "data/trades-crypto.json") { const d = await cfDash(); return d.ledger || []; }
+    if (path.indexOf("data/trades-") === 0) return [];
+  }
   path = dp(path);
   const r = await fetch(path + "?t=" + Date.now(), {cache: "no-store"});
   if (!r.ok) throw new Error(path + " " + r.status);
@@ -574,7 +589,7 @@ async function route() {
     if (view === "overview") await renderOverview();
     else if (view === "compare") await renderCompare();
     else await renderMarket(view);
-    if (VAR) document.querySelectorAll("button[onclick*=controlCmd]").forEach(b => b.remove());
+    if (VAR) { document.querySelectorAll("button[onclick*=controlCmd]").forEach(b => b.remove()); document.querySelectorAll("a[href*=\"issues/new\"]").forEach(a => a.remove()); }
   } catch (e) {
     const el = $("#view");
     if (el) el.innerHTML = '<div class="card err">تعذر تحميل البيانات — قد يكون أول تحديث لم يعمل بعد.</div>';
@@ -584,4 +599,5 @@ async function route() {
 
 window.addEventListener("hashchange", route);
 route();
-setInterval(() => { if (!document.hidden) route(); }, 120000);
+let __n = 0;
+setInterval(() => { __n++; if (!document.hidden && (VAR === "v4" || __n % 4 === 0)) route(); }, 30000);

@@ -122,6 +122,26 @@ function watch(st, qs, now, nowIso) {
   return closed;
 }
 
+
+const TF_ORDER_UI = ["5m", "15m", "1h", "4h", "1d"];
+function buildDash(st, qs, now, nowIso, hist) {
+  const accounts = {}, positions = []; let bal = 0, unrealT = 0, open = 0, trades = 0, wins = 0;
+  for (const tf of TF_ORDER_UI) { const a = st.accounts[tf]; if (!a) continue;
+    let unreal = 0;
+    for (const p of a.positions) { const q = qs[p.symbol]; let u = null, px = null, ex = null;
+      if (q) { px = q.mid; ex = exitFill(p.side, q); const gross = p.side * (ex - p.entry) / p.entry * p.qty_usd; u = rnd(gross - p.qty_usd * (p.fee || 0) * 2, 2); unreal += u; }
+      positions.push({ market: "crypto", tf, symbol: p.symbol, side: p.side, entry: p.entry, stop: p.stop, target: p.target, qty_usd: p.qty_usd, opened: p.opened, price: px, exit_price: ex, unrealized: u, tools: p.tools || [], stale: !q, hold_candles: heldCandles(p, tf, now), max_hold: p.max_hold, tf_ms: TF_MS[tf], fee: p.fee }); }
+    const w = a.closed.filter(t => t.pnl > 0).length; const g = (st.genomes || {})[tf];
+    accounts[tf] = { paused: !!a.paused, balance: rnd(a.balance, 2), pnl_total: rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2), trades: a.closed.length, wins: w, losses: a.closed.length - w, winrate: a.closed.length ? rnd(w / a.closed.length * 100, 1) : 0, open: a.positions.length, unrealized: rnd(unreal, 2), signals: [], champion: g ? { id: g.id, gen: g.gen || 0, tools: Object.keys(g.tools).sort(), source: "follows v3" } : null };
+    bal += a.balance; unrealT += unreal; open += a.positions.length; trades += a.closed.length; wins += w; }
+  const equity = rnd(bal + unrealT, 2);
+  const ledger = []; for (const [tf, a] of Object.entries(st.accounts)) for (const t of a.closed) ledger.push(Object.assign({ tf, market: "crypto" }, t));
+  ledger.sort((x, y) => (x.closed || "").localeCompare(y.closed || ""));
+  return { generated: nowIso, equity,
+    summary: { market: "crypto", paused: false, started: st.started, equity, balance: rnd(bal, 2), unrealized: rnd(unrealT, 2), open_positions: open, trades, wins, winrate: trades ? rnd(wins / trades * 100, 1) : 0, runs: st.meta.ticks, population: Object.keys(st.genomes || {}).length, generation: 0, llm_injected: 0, accounts, positions, decisions: (st.decisions || []).slice(-120), learning: {} },
+    ledger: ledger.slice(-300) };
+}
+
 // ---------- the durable object holding the state ----------
 export class Bot {
   constructor(state, env) { this.s = state; this.env = env; this.busy = false; }
@@ -182,7 +202,8 @@ export class Bot {
         }
       }
       st.decisions = st.decisions.slice(-200); if (first) st.meta.initialised = true;
-      st.meta.ticks++; st.meta.last_run = nowIso; out.ms = Date.now() - t0; out.tasks = tasks;
+      st.meta.ticks++; st.meta.last_run = nowIso;
+      try { const d = buildDash(st, qs, now, nowIso); let hist = (await this.s.storage.get("hist:" + market)) || []; hist.push({ ts: nowIso, crypto: d.equity }); if (hist.length > 1440) hist = hist.slice(-1440); await this.s.storage.put("hist:" + market, hist); d.history = hist; await this.s.storage.put("dash:" + market, d); } catch (e) { out.dash_err = String(e); } out.ms = Date.now() - t0; out.tasks = tasks;
       // persist only on change (+ a heartbeat every 30 min) to stay far below write limits
       if (st.dirty || now - (st.meta.saved_at || 0) > 1800000) { delete st.dirty; st.meta.saved_at = now; await this.s.storage.put("st:" + market, st); }
       return out;
@@ -195,6 +216,7 @@ export class Bot {
     const u = new URL(req.url); const market = u.searchParams.get("market") || "crypto";
     if (u.pathname === "/tick") { const r = await this.tick(market); await this.s.storage.put("last:" + market, { at: iso(Date.now()), r }); return Response.json(r); }
     if (u.pathname === "/mark") { await this.s.storage.put("mark", { at: u.searchParams.get("at"), err: u.searchParams.get("err"), now: iso(Date.now()) }); return Response.json({}); }
+    if (u.pathname === "/dash") return Response.json(await this.s.storage.get("dash:" + market) || { missing: true });
     if (u.pathname === "/lastmark") return Response.json(await this.s.storage.get("mark") || {});
     if (u.pathname === "/last") return Response.json(await this.s.storage.get("last:" + market) || {});
     const st = await this.s.storage.get("st:" + market);
@@ -209,6 +231,7 @@ export default {
   async fetch(req, env) {
     const u = new URL(req.url); const stub = env.BOT.get(env.BOT.idFromName("main"));
     if (u.pathname === "/state") { const r = await stub.fetch("https://do/state?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { status: r.status, headers: { ...CORS, "content-type": "application/json" } }); }
+    if (u.pathname === "/dash") { const r = await stub.fetch("https://do/dash?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/mark") { const r = await stub.fetch("https://do/lastmark"); return new Response(r.body, { headers: CORS }); }
     if (u.pathname === "/status") { const r = await stub.fetch("https://do/last?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/tick" && u.searchParams.get("dry")) return new Response("use cron", { status: 405 });

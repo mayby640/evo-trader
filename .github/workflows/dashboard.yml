@@ -5,6 +5,8 @@ on:
     workflows: ["crypto-bot", "forex-bot", "daily-review"]
     types: [completed]
   workflow_dispatch:
+  repository_dispatch:
+    types: [control]
   issues:
     types: [opened, labeled]
 
@@ -57,9 +59,11 @@ jobs:
 
   control:
     if: >-
-      github.event_name == 'issues'
-      && contains(github.event.issue.labels.*.name, 'control')
-      && github.event.issue.user.login == github.repository_owner
+      (github.event_name == 'issues'
+        && contains(github.event.issue.labels.*.name, 'control')
+        && github.event.issue.user.login == github.repository_owner)
+      || (github.event_name == 'repository_dispatch'
+        && github.event.client_payload.command != '')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,12 +74,22 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Read the request
+      - name: Read the request (issue)
+        if: github.event_name == 'issues'
         env:
           BODY: ${{ github.event.issue.body }}
         run: |
           printf '%s\n' "$BODY" > /tmp/issue_body.txt
           echo "---- request ----"
+          cat /tmp/issue_body.txt
+
+      - name: Read the request (proxy dispatch)
+        if: github.event_name == 'repository_dispatch'
+        env:
+          CMD: ${{ github.event.client_payload.command }}
+        run: |
+          printf '%s\n' "$CMD" > /tmp/issue_body.txt
+          echo "---- request from proxy ----"
           cat /tmp/issue_body.txt
 
       - name: Apply the command to the virtual state
@@ -95,7 +109,7 @@ jobs:
             echo "no changes"
             exit 0
           fi
-          git commit -m "control: issue #${{ github.event.issue.number }} [skip ci]"
+          git commit -m "control: ${{ github.event_name }} ${{ github.event.issue.number || github.run_id }} [skip ci]"
           for i in 1 2 3; do
             git fetch origin main
             if git rebase origin/main; then
@@ -108,7 +122,7 @@ jobs:
           exit 1
 
       - name: Reply and close the request
-        if: always()
+        if: always() && github.event_name == 'issues' 
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NUM: ${{ github.event.issue.number }}

@@ -69,21 +69,33 @@ def review(summary, headlines):
                  "recent_changes": summary["recent_changes"][-8:],
                  "headlines": headlines[:12]}, ensure_ascii=False)},
         ],
-        "max_tokens": 1200,
+        "max_tokens": 3500,
         "temperature": 0.4,
+        "response_format": {"type": "json_object"},
     }
-    try:
+    def _once():
         req = urllib.request.Request(
             ENDPOINT, data=json.dumps(payload).encode("utf-8"),
             headers={"Authorization": "Bearer %s" % token,
                      "Content-Type": "application/json",
                      "Accept": "application/vnd.github+json",
                      "X-GitHub-Api-Version": "2022-11-28"})
-        with urllib.request.urlopen(req, timeout=45) as r:
-            data = json.loads(r.read())
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                raw = r.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as he:
+            body = he.read().decode("utf-8", "replace")[:300]
+            raise RuntimeError("HTTP %s: %s" % (he.code, body))
+        data = json.loads(raw)
         content = data["choices"][0]["message"]["content"]
         m = re.search(r"\{.*\}", content, re.S)
-        parsed = json.loads(m.group(0) if m else content)
+        return json.loads(m.group(0) if m else content)
+
+    try:
+        try:
+            parsed = _once()
+        except Exception:
+            parsed = _once()  # one retry before falling back
         note = parsed.get("note_ar") or ""
         if not isinstance(note, str) or not note.strip():
             raise ValueError("empty note")
@@ -95,6 +107,8 @@ def review(summary, headlines):
                 "inject_genomes": seeds if isinstance(seeds, list) else [],
                 "llm_ok": True}
     except Exception as e:  # noqa: BLE001 - fall back, never break the loop
-        note = _fallback_note(summary) + " (سبب التعذر: %s)" % type(e).__name__
+        detail = ("%s: %s" % (type(e).__name__, str(e)))[:140]
+        detail = detail.replace(token, "***") if token else detail
+        note = _fallback_note(summary) + " (سبب التعذر: %s)" % detail
         return {"note_ar": note, "opinion_plan_ar": _fallback_opinion(summary),
                 "inject_genomes": [], "llm_ok": False}

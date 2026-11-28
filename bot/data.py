@@ -136,3 +136,43 @@ def live_price(market, symbol):
         return float(data["chart"]["result"][0]["meta"]["regularMarketPrice"])
     except Exception:  # noqa: BLE001
         return None
+
+
+
+def live_quote(market, symbol, max_age_s=1200):
+    """Best-effort top-of-book quote: {"mid","bid","ask","ts","stale"}.
+
+    Crypto: Binance bookTicker (real bid/ask). Forex: Yahoo meta price plus
+    regularMarketTime, marked stale when the last tick is older than max_age_s
+    (which is exactly what happens while the forex market is closed).
+    Returns None when no usable quote could be fetched.
+    """
+    import time
+    now = time.time()
+    try:
+        if market == "crypto":
+            for host in BINANCE_HOSTS:
+                try:
+                    d = json.loads(_get("%s/api/v3/ticker/bookTicker?symbol=%s"
+                                        % (host, symbol), timeout=10))
+                    bid, ask = float(d["bidPrice"]), float(d["askPrice"])
+                    if bid > 0 and ask > 0:
+                        return {"mid": (bid + ask) / 2.0, "bid": bid, "ask": ask,
+                                "ts": now, "stale": False}
+                except Exception:  # noqa: BLE001
+                    continue
+            px = live_price(market, symbol)
+            if px:
+                return {"mid": px, "bid": None, "ask": None, "ts": now,
+                        "stale": False}
+            return None
+        d = json.loads(_get(
+            "https://query1.finance.yahoo.com/v8/finance/chart/%s"
+            "?interval=1m&range=1d" % symbol, timeout=10))
+        meta = d["chart"]["result"][0]["meta"]
+        px = float(meta["regularMarketPrice"])
+        ts = float(meta.get("regularMarketTime") or 0)
+        stale = (now - ts) > max_age_s if ts else True
+        return {"mid": px, "bid": None, "ask": None, "ts": ts, "stale": stale}
+    except Exception:  # noqa: BLE001
+        return None

@@ -182,8 +182,8 @@ function tfSection(market, tf, a) {
   const posRows = positions.length ? positions.map(p => `<tr>
       <td>${esc(p.symbol)}</td><td>${sideTxt(p.side)}</td>
       <td>${money(p.qty_usd)}</td><td>${px(p.entry)}</td>
-      <td>${px(p.price)}</td>
-      <td>${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
+      <td dir="ltr" data-live-price="${esc(p.symbol)}">${px(p.price)}</td>
+      <td dir="ltr" data-live-pnl="${esc(p.symbol)}" data-side="${p.side}" data-entry="${p.entry}" data-qty="${p.qty_usd}">${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
       <td>${duration(p.opened)}</td>
       <td><a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + tf, "/close " + market + " " + tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق الآن</a></td>
     </tr>`).join("") : `<tr><td colspan="9" class="dim">لا صفقات مفتوحة على هذا الإطار</td></tr>`;
@@ -254,7 +254,7 @@ function marketBlock(market, m, ledger, startBalance) {
     </tr>`).join("") : `<tr><td colspan="11" class="dim">لا صفقات مفتوحة الآن في هذا السوق</td></tr>`;
 
   return `<div class="card" id="market-${market}">
-    <h2>سوق ${MARKET_AR[market]} <span class="pill">${MARKET_AR[market]} market</span></h2>
+    <h2>سوق ${MARKET_AR[market]} <span class="pill">${MARKET_AR[market]} market</span> <span class="pill" id="livebadge">…</span></h2>
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap;margin:6px 0 14px">
       <div>
         <div class="dim" style="font-size:12.5px">الرصيد الأساسي (رأس المال الابتدائي)</div>
@@ -291,6 +291,17 @@ function marketBlock(market, m, ledger, startBalance) {
       ويتوقف وقف الخسارة والهدف الخاص بالبوت عن هذه الصفقة، ويتحرر مكانها لدخول جديد. والسجل يحتفظ بالصفقة كاملة.
     </div>
 
+    <details class="note" style="margin-top:10px">
+      <summary style="cursor:pointer"><b>نموذج التكلفة الواقعي — إيه اللي محسوب فعلاً</b></summary>
+      <div style="margin-top:8px;line-height:1.9">
+        • <b>سبريد:</b> كريبتو = bid/ask حقيقي من Binance (الشراء على ask والبيع على bid). فوركس = فروق نموذجية لكل زوج (EURUSD 0.8 نقطة، GBPUSD 1.2، USDJPY 0.8، AUDUSD 1.0، USDCAD/USDCHF 1.4، NZDUSD/EURGBP 1.6)، نصها على الدخول ونصها على الخروج.
+        <br>• <b>انزلاق:</b> كريبتو 1 نقطة أساس دخول و2 خروج · فوركس 0.2 نقطة دخول و0.5 خروج.
+        <br>• <b>عمولة:</b> كريبتو 0.1% لكل جهة · فوركس 0 (السبريد هو التكلفة، زي حساب ستاندرد).
+        <br>• <b>سواب فوركس:</b> بيتحسب لكل rollover (21:00 UTC) والصفقة مفتوحة، بجدول نقاط لكل زوج واتجاه، والأربعاء 3×.
+        <br>• <b>السوق المقفول:</b> فوركس مقفول من الجمعة 21:00 UTC للأحد 22:00 UTC — مفيش دخول ولا تنفيذ ولا إغلاق يدوي على سعر قديم.
+        <br>• <b>«الربح/الخسارة»</b> في الجدول = صافي اللي هتاخده لو أقفلت الآن بعد السبريد والانزلاق والعمولة والسواب. عمود «حي» بيتحدث لحظياً من البث المباشر وقبل خصم تكاليف الإغلاق (تقديري).
+      </div>
+    </details>
     <h2 style="margin-top:18px;font-size:14px">سجل ${MARKET_AR[market]} الكامل — كل الصفقات الرابحة والخاسرة <span class="pill">${(ledger || []).length} صفقة</span></h2>
     <div class="muted" style="margin:-4px 0 8px">كل صفقة مغلقة تُسجَّل هنا نهائياً، حتى بعد إعادة ضبط الرصيد. الأحدث أولاً.</div>
     ${historyTable(ledger)}
@@ -332,9 +343,74 @@ async function renderMarket(market) {
 
   $("#view").innerHTML = head + marketBlock(market, m, ledger, latest.start_balance) + sections;
   startTicker();
+  startLive(market, m.positions || []);
   drawChart($("#chart"), hist, [market]);
   const lastP = hist.length ? hist[hist.length - 1] : null;
   if (lastP) $("#chartinfo").textContent = `${hist.length} نقطة · آخر قيمة ${money(lastP[market])}`;
+}
+
+const BINANCE_WS = "wss://stream.binance.com:9443/stream?streams=";
+
+function startLive(market, positions) {
+  if (window.__ws) { try { window.__ws.close(); } catch (e) {} window.__ws = null; }
+  if (window.__liveTick) { clearInterval(window.__liveTick); window.__liveTick = null; }
+  const badge = document.getElementById("livebadge");
+  const crypto = positions.filter(p => /USDT$/.test(p.symbol));
+  if (market !== "crypto" || !crypto.length) {
+    if (badge) {
+      badge.textContent = market === "forex"
+        ? "سعر متأخر — الفوركس مالوش بث مجاني"
+        : "مفيش أسعار حية";
+      badge.className = "pill";
+    }
+    return;
+  }
+  const streams = crypto.map(p => p.symbol.toLowerCase() + "@bookTicker").join("/");
+  const prices = {};
+  let lastTick = 0;
+  try {
+    const ws = new WebSocket(BINANCE_WS + streams);
+    window.__ws = ws;
+    ws.onmessage = (ev) => {
+      try {
+        const m = JSON.parse(ev.data);
+        const d = m.data || m;
+        if (d && d.s && d.b && d.a) {
+          prices[d.s] = (Number(d.b) + Number(d.a)) / 2;
+          lastTick = Date.now();
+        }
+      } catch (e) { /* ignore one bad frame */ }
+    };
+    ws.onerror = () => { if (badge) { badge.textContent = "البث الحي مش متاح"; badge.className = "pill off"; } };
+  } catch (e) {
+    if (badge) { badge.textContent = "البث الحي مش متاح"; badge.className = "pill off"; }
+    return;
+  }
+  const paint = () => {
+    if (badge) {
+      if (lastTick) {
+        const age = Math.round((Date.now() - lastTick) / 1000);
+        badge.textContent = "أسعار حية · آخر تيك قبل " + age + " ث";
+        badge.className = "pill on";
+      } else {
+        badge.textContent = "بنوصل بالبث الحي…";
+        badge.className = "pill";
+      }
+    }
+    document.querySelectorAll("[data-live-price]").forEach(el => {
+      const v = prices[el.dataset.livePrice];
+      if (v) el.textContent = px(v);
+    });
+    document.querySelectorAll("[data-live-pnl]").forEach(el => {
+      const v = prices[el.dataset.livePnl];
+      if (!v) return;
+      const side = Number(el.dataset.side), entry = Number(el.dataset.entry), qty = Number(el.dataset.qty);
+      const u = side * (v - entry) / entry * qty;
+      el.innerHTML = signed(u) + ' <span class="dim" style="font-size:11px">حي</span>';
+    });
+  };
+  window.__liveTick = setInterval(paint, 1000);
+  paint();
 }
 
 function setActiveTab(view) {

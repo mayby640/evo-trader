@@ -191,6 +191,9 @@ async function getJSON(path) {
       const by = {};
       for (const p of (c.history || [])) { const k = p.ts.slice(0, 16); by[k] = Object.assign(by[k] || {ts: p.ts}, p); }
       for (const p of ((f && f.history) || [])) { const k = p.ts.slice(0, 16); by[k] = Object.assign(by[k] || {ts: p.ts}, p); }
+      let old = []; try { const r = await fetch(dp("data/history.json") + "?t=" + Date.now(), {cache: "no-store"}); if (r.ok) old = await r.json(); } catch (e) {}
+      const firstLive = Object.keys(by).sort()[0] || "9";
+      for (const p of old) { const k = p.ts.slice(0, 16); if (k < firstLive) by[k] = {ts: p.ts, crypto: p.crypto, forex: p.forex}; }
       return Object.keys(by).sort().map(k => by[k]);
     }
     if (path === "data/trades-crypto.json") { const d = await cfDash("crypto"); return d.ledger || []; }

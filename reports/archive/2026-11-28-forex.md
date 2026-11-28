@@ -39,7 +39,7 @@
 
 ## ماذا تعلّم النظام اليوم
 
-ملاحظة آلية (تعذّر الوصول لنموذج الذكاء الاصطناعي اليوم): 15m: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 1h: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 4h: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 1d: رصيد 1000.00$، 0 صفقة (نجاح 0.0%). التطوير الجيني استمر كالمعتاد وسيُراجع غداً. (سبب التعذر: JSONDecodeError: Expecting value: line 1 column 1 (char 0))
+ملاحظة آلية (تعذّر الوصول لنموذج الذكاء الاصطناعي اليوم): 15m: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 1h: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 4h: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 1d: رصيد 1000.00$، 0 صفقة (نجاح 0.0%). التطوير الجيني استمر كالمعتاد وسيُراجع غداً. (سبب التعذر: RuntimeError: http 200 non-json body: 'OK\r\n')
 
 ## رأيي وخطتي بكرة
 
@@ -47,7 +47,6 @@
 
 ## عناوين الأخبار المستخدمة
 
-- India’s Forex Reserve Adequacy Hits 13-Year Low, Axis Bank Reveals Roadmap To Ease Rupee Forward Premiums - Free Press Journal
 - At the close: S&P 500 records best week since April 2025
 - US stock markets climb to the highs of the day as tech leads
 - IRGC Navy commander says breaking the US naval blockade is imminent
@@ -55,3 +54,4 @@
 - October US advance goods trade balance -149.5B vs -133.0B expected
 - Green Friday: US stock futures surge as the AI trade comes back to life
 - investingLive European session wrap: Post-Thanksgiving optimism lifts stocks, gold
+- Black Friday's Record Spending Trap: Why Good Economic News Isn't Always Good Market News

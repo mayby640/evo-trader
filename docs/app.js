@@ -34,6 +34,23 @@ function issueLink(title, body) {
     + "&title=" + encodeURIComponent(title)
     + "&body=" + encodeURIComponent(body + "\n\n_(طلب من لوحة التحكم)_\n");
 }
+function duration(iso) {
+  if (!iso) return "—";
+  const t = Date.parse(iso);
+  if (isNaN(t)) return "—";
+  const mins = Math.max(0, Math.round((Date.now() - t) / 60000));
+  if (mins < 60) return mins + " د";
+  const h = Math.floor(mins / 60), m = mins % 60;
+  if (h < 24) return h + " س " + m + " د";
+  return Math.floor(h / 24) + " ي " + (h % 24) + " س";
+}
+function pnlPct(u, qty) {
+  if (u === null || u === undefined || !qty) return "—";
+  const p = (Number(u) / Number(qty)) * 100;
+  const cls = p > 0 ? "up" : (p < 0 ? "down" : "dim");
+  return `<span class="${cls}">${p > 0 ? "+" : ""}${p.toFixed(2)}%</span>`;
+}
+
 function ts(iso) { return iso ? iso.replace("T", " ").replace("Z", "") : "—"; }
 
 async function getJSON(path) {
@@ -123,10 +140,12 @@ function tfSection(market, tf, a) {
     : `<tr><td colspan="6" class="dim">لا إشارات مسجّلة بعد — تُسجَّل مع أول دورة تشغيل بعد النشر</td></tr>`;
   const positions = (a.positions || []);
   const posRows = positions.length ? positions.map(p => `<tr>
-      <td>${esc(p.symbol)}</td><td>${sideTxt(p.side)}</td><td>${p.entry}</td>
-      <td>${p.price == null ? "—" : p.price}</td><td>${signed(p.unrealized)}</td>
-      <td>${p.stop}</td><td>${p.target}</td><td>${money(p.qty_usd)}</td>
-      <td><a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + tf, "/close " + market + " " + tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق</a></td>
+      <td>${esc(p.symbol)}</td><td>${sideTxt(p.side)}</td>
+      <td>${money(p.qty_usd)}</td><td>${p.entry}</td>
+      <td>${p.price == null ? "—" : p.price}</td>
+      <td>${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
+      <td>${duration(p.opened)}</td>
+      <td><a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + tf, "/close " + market + " " + tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق الآن</a></td>
     </tr>`).join("") : `<tr><td colspan="9" class="dim">لا صفقات مفتوحة على هذا الإطار</td></tr>`;
 
   const toggle = a.paused
@@ -154,9 +173,13 @@ function tfSection(market, tf, a) {
     </table></div>
     <h2 style="margin-top:16px;font-size:14px">الصفقات المفتوحة <span class="pill">Open</span></h2>
     <div class="tablewrap"><table>
-      <tr><th>الرمز</th><th>الاتجاه</th><th>الدخول</th><th>السعر الآن</th><th>غير محقق</th><th>وقف</th><th>هدف</th><th>الحجم</th><th></th></tr>
+      <tr><th>الرمز</th><th>الاتجاه</th><th>مبلغ الدخول</th><th>سعر الدخول</th><th>السعر الآن</th><th>الربح/الخسارة</th><th>%</th><th>المدة</th><th></th></tr>
       ${posRows}
     </table></div>
+    <div class="note" style="margin-top:10px">
+      <b>لو أغلقت الصفقة الآن وهي رابحة:</b> تُغلق بسعر السوق الحالي فوراً، ويُضاف الربح (أو الخسارة) إلى رصيد الإطار الوهمي،
+      ويتوقف وقف الخسارة والهدف الخاص بالبوت عن هذه الصفقة، ويتحرر مكانها لدخول جديد. والسجل يحتفظ بالصفقة كاملة.
+    </div>
     <div class="muted" style="margin-top:10px">سجل هذا الإطار الكامل في قسم «سجل الصفقات» بالأسفل.</div>
   </div>`;
 }

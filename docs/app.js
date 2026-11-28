@@ -242,8 +242,9 @@ function tfSection(market, tf, a) {
         <td>${s.score}</td>
         <td>${px(s.price)}</td>
         <td style="white-space:normal">${esc((s.agreeing || []).join(", ")) || '<span class="dim">—</span>'}</td>
+        <td style="white-space:normal;font-size:12px" class="${s.reason === "دخل" ? "" : "dim"}">${esc(s.reason || "—")}</td>
       </tr>`).join("")
-    : `<tr><td colspan="6" class="dim">لا إشارات مسجّلة بعد — تُسجَّل مع أول دورة تشغيل بعد النشر</td></tr>`;
+    : `<tr><td colspan="7" class="dim">لا إشارات مسجّلة بعد — تُسجَّل مع أول دورة تشغيل بعد النشر</td></tr>`;
   const positions = (a.positions || []);
   const posRows = positions.length ? positions.map(p => `<tr>
       <td>${esc(p.symbol)}</td><td>${sideTxt(p.side)}</td>
@@ -274,7 +275,7 @@ function tfSection(market, tf, a) {
     <h2 style="margin-top:16px;font-size:14px">الفرص والإشارات <span class="pill">Signals</span></h2>
     <div class="muted" style="margin:-4px 0 8px">الثقة محسوبة من قوة الإشارة نسبة إلى حد الدخول (٦٠٪ = عند الحد تماماً، وأعلى يعني إشارة أقوى).</div>
     <div class="tablewrap"><table>
-      <tr><th>الرمز</th><th>الإشارة</th><th>الثقة</th><th>القوة</th><th>السعر</th><th>الأدوات المتفقة</th></tr>
+      <tr><th>الرمز</th><th>الإشارة</th><th>الثقة</th><th>القوة</th><th>السعر</th><th>الأدوات المتفقة</th><th>سبب عدم الدخول</th></tr>
       ${sigRows}
     </table></div>
     <div class="muted" style="margin-top:10px">صفقات هذا الإطار المفتوحة (${positions.length}) تظهر في جدول السوق بالأعلى مع زر «إغلاق الآن»، وسجل هذا الإطار داخل سجل السوق الكامل تحته.</div>

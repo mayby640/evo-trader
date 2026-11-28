@@ -97,7 +97,16 @@ def _filter_candles(tf, sym, candles, tfs):
     return candles[tf][sym]
 
 
-def _trade_pass(market, state):
+def _confidence(score, entry_min):
+    """0-99 confidence from the signal strength relative to the entry threshold."""
+    try:
+        ratio = abs(float(score)) / max(float(entry_min) * 2.0, 1e-9)
+    except Exception:  # noqa: BLE001
+        return 0
+    return int(max(0, min(99, round(ratio * 100))))
+
+
+def _trade_pass(market, state, allow_entries=True):
     conf = data.MARKET_CONF[market]
     tfs = conf["tfs"]
     symbols = data.CRYPTO_SYMBOLS if market == "crypto" else data.FOREX_SYMBOLS
@@ -129,13 +138,22 @@ def _trade_pass(market, state):
                 if state["meta"]["last_candle"].get(key) == kl[-1]["t"]:
                     continue
                 state["meta"]["last_candle"][key] = kl[-1]["t"]
-                if engine.has_position(acct, sym):
-                    continue
-                if len(acct["positions"]) >= MAX_POSITIONS:
-                    break
                 score_news = news.symbol_news_score(sym, asset_scores)
                 side, score, agreeing = gm.signal(
                     g, kl, _filter_candles(tf, sym, candles, tfs), score_news)
+                if is_champ:
+                    # snapshot of this pass's read on every symbol, for the dashboard
+                    state.setdefault("signals", {}).setdefault(tf, {})[sym] = {
+                        "ts": now_iso, "side": side, "score": round(score, 2),
+                        "confidence": _confidence(score, g["entry_min"]),
+                        "agreeing": agreeing, "price": kl[-1]["c"],
+                    }
+                if engine.has_position(acct, sym):
+                    continue
+                if not allow_entries or acct.get("paused"):
+                    continue
+                if len(acct["positions"]) >= MAX_POSITIONS:
+                    break
                 if side is None:
                     continue
                 if conf["long_only"] and side == -1:
@@ -181,7 +199,8 @@ def _genome_table(state):
 
 def cmd_run(market):
     state = load_state(market)
-    result = _trade_pass(market, state)
+    paused = bool(state.get("paused"))
+    result = _trade_pass(market, state, allow_entries=not paused)
     save_state(market, state)
     per_tf = {tf: engine.stats(state["accounts"][tf])
               for tf in state["accounts"]}
@@ -193,12 +212,14 @@ def cmd_run(market):
         "opened": ["%s:%s" % (tf, p["symbol"]) for tf, p in result["opened"]],
         "closed": ["%s:%s" % (tf, t["symbol"]) for tf, t in result["closed"]],
         "failed_feeds": result["failed"],
-        "evolved": bool(result["evolved"])}, ensure_ascii=False))
+        "evolved": bool(result["evolved"]),
+        "paused": paused}, ensure_ascii=False))
 
 
 def cmd_daily(market):
     state = load_state(market)
-    result = _trade_pass(market, state)
+    result = _trade_pass(market, state,
+                         allow_entries=not bool(state.get("paused")))
     now = _now()
     date_str = now.strftime("%Y-%m-%d")
     summary = {

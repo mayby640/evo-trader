@@ -179,11 +179,42 @@ export class Bot {
     return st;
   }
   async genomes(st, market, now) {
-    if (now - st.meta.genomes_at < 600000 && st.genomes) return;
+    if (now - st.meta.genomes_at < 600000 && st.genomes && st.pop) return;
     const g = await jget(GENOME_URL(market)); const byId = {}; for (const x of g.population) byId[x.id] = x;
     st.genomes = {}; st.follows = {};
     for (const [tf, id] of Object.entries(g.champions)) if (byId[id]) { st.genomes[tf] = byId[id]; st.follows[tf] = id; }
+    const cid = new Set(Object.values(g.champions)); st.pop = g.population.filter(x => st.accounts[x.tf] && !cid.has(x.id)).slice(0, 40);
     st.meta.genomes_at = now; st.dirty = true;
+  }
+  // ---- training (shadow) accounts: every non-champion genome trades its own paper account, kept apart from the real-trading state ----
+  async loadSh(market) {
+    this.sh = this.sh || {}; if (this.sh[market]) return this.sh[market];
+    const idx = await this.s.storage.get("shidx:" + market); const m = {};
+    if (idx) { const got = await this.s.storage.get(idx.map(i => "sh:" + market + ":" + i)); for (const [k, v] of got) m[v.id] = v; }
+    else { try { const seed = await jget(SEED_URL(market)); for (const [id, a] of Object.entries(seed.shadows || {})) { const g = (seed.population || []).find(x => x.id === id); if (!g || !a) continue; m[id] = { id, tf: g.tf, g, retired: false, lc: null, acct: { balance: a.balance, positions: (a.positions || []).map(p => Object.assign({ market }, p)), closed: [] }, dirty: true }; } } catch (e) {} }
+    this.sh[market] = m; return m;
+  }
+  syncSh(sh, st, market) {
+    const ids = new Set();
+    for (const g of (st.pop || [])) { ids.add(g.id); let s = sh[g.id]; if (!s) s = sh[g.id] = { id: g.id, tf: g.tf, lc: null, acct: { balance: 1000, positions: [], closed: [] } }; s.g = g; s.tf = g.tf; if (s.retired) { s.retired = false; s.dirty = true; } if (!sh[g.id].__n) { sh[g.id].__n = 1; s.dirty = true; } }
+    for (const s of Object.values(sh)) if (!ids.has(s.id) && !s.retired) { s.retired = true; s.dirty = true; }
+  }
+  buildShDash(sh, qs, now, nowIso, market) {
+    const genomes = [], positions = [], ledger = [];
+    for (const s of Object.values(sh)) { const a = s.acct; if (s.retired && !a.positions.length && !a.closed.length) continue; let unreal = 0;
+      for (const p of a.positions) { const q = qs[p.symbol]; let u = null, px = null; if (q) { px = q.mid; const ex = exitFillM(market, p.symbol, p.side, q); const gross = p.side * (ex - p.entry) / p.entry * p.qty_usd; const sw = market === "forex" ? fxSwapUsd(p.symbol, p.side, p.qty_usd, p.entry, rolloversCrossed(p.opened, nowIso)) : 0; u = rnd(gross - p.qty_usd * (p.fee || 0) * 2 + sw, 2); unreal += u; }
+        positions.push({ market, genome: s.id, tf: s.tf, symbol: p.symbol, side: p.side, entry: p.entry, stop: p.stop, target: p.target, qty_usd: p.qty_usd, opened: p.opened, price: px, unrealized: u, tools: p.tools || [] }); }
+      const w = a.closed.filter(t => t.pnl > 0).length, g = s.g || {};
+      const isCh = Object.values(this.champs || {}).includes(s.id); genomes.push({ id: s.id, tf: s.tf, gen: g.gen || 0, retired: !!s.retired, status: isCh ? "promoted" : (s.retired ? "retired" : "training"), entry_min: g.entry_min, stop_atr: g.stop_atr, target_atr: g.target_atr, max_hold: g.max_hold, size_pct: g.size_pct, trail: !!g.trail, tools: Object.keys(g.tools || {}).sort(), balance: rnd(a.balance, 2), pnl_total: rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2), trades: a.closed.length, wins: w, losses: a.closed.length - w, winrate: a.closed.length ? rnd(w / a.closed.length * 100, 1) : 0, open: a.positions.length, unrealized: rnd(unreal, 2) });
+      for (const t of a.closed) ledger.push(Object.assign({ market, genome: s.id, tf: s.tf }, t)); }
+    ledger.sort((x, y) => (x.closed || "").localeCompare(y.closed || ""));
+    return { generated: nowIso, market, training: true, champions: this.champs || {}, promotions: this.promos || [], genomes, positions, ledger: ledger.slice(-300) };
+  }
+  async saveSh(sh, market) {
+    const ent = {}; let newIdx = false; const old = await this.s.storage.get("shidx:" + market);
+    for (const s of Object.values(sh)) if (s.dirty) { ent["sh:" + market + ":" + s.id] = Object.assign({}, s, { dirty: undefined }); s.dirty = false; }
+    if (Object.keys(ent).length) await this.s.storage.put(ent);
+    const ids = Object.keys(sh); if (!old || old.length !== ids.length) await this.s.storage.put("shidx:" + market, ids);
   }
   async tick(market) {
     if (this.busy[market]) return { skipped: "busy" }; this.busy[market] = true;
@@ -229,6 +260,36 @@ export class Bot {
           st.decisions.push({ ts: nowIso, kind: "entry", market, tf, symbol: sym, side, role: "champion", genome: g.id, gen: g.gen, score, entry_min: g.entry_min, agreeing, price_mid: rnd(q.mid, 8), entry_fill: pos.entry, qty_usd: qty, why: "إشارة " + (side === 1 ? "شراء" : "بيع") + " بقوة " + Math.abs(score) + " (حد الدخول " + g.entry_min + ") مع " + agreeing.length + " أدوات متفقة (" + agreeing.join(", ") + ")" }); st.decisions = st.decisions.slice(-200);
         }
       }
+      // 3) training accounts (all non-champion genomes), strictly separate from the real-trading state above
+      let sh = null; try {
+        sh = await this.loadSh(market);
+        const pf = st.meta.prev_follows || null, cf = st.follows || {}; st.promotions = st.promotions || [];
+        if (pf) for (const tf of Object.keys(cf)) if (pf[tf] && pf[tf] !== cf[tf]) { const w = sh[cf[tf]]; const a = w ? w.acct : null; const wn = a ? a.closed.filter(t => t.pnl > 0).length : 0; st.promotions.push({ ts: nowIso, tf, from: pf[tf], to: cf[tf], training_trades: a ? a.closed.length : 0, training_wins: wn, training_pnl: a ? rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2) : 0, training_open: a ? a.positions.length : 0 }); st.dirty = true; }
+        st.promotions = st.promotions.slice(-50); st.meta.prev_follows = Object.assign({}, cf);
+        this.syncSh(sh, st, market);
+        if (open) for (const s of Object.values(sh)) { const fk = { accounts: { [s.tf]: s.acct }, dirty: false }; const cl = watch(fk, qs, now, nowIso); if (cl.length || fk.dirty) { s.dirty = true; for (const c of cl) c.genome = s.id; } }
+        let sig = 0, fetches = 0; const act = Object.values(sh).filter(s => !s.retired && s.g && st.accounts[s.tf]); const rot = (st.meta.ticks || 0) % Math.max(1, act.length);
+        const order = act.slice(rot).concat(act.slice(0, rot)); out.sh_new = 0;
+        for (const s of order) { const cur = Math.floor(now / TF_MS[s.tf]) * TF_MS[s.tf]; const g = s.g;
+          if (!s.lc) { s.lc = {}; for (const sym of syms) s.lc[sym] = cur; s.dirty = true; continue; }
+          for (const sym of syms) {
+            if (s.lc[sym] === cur) continue;
+            if (!open) { s.lc[sym] = cur; continue; }
+            if (sig >= 10) break;
+            if (s.tf === "5m" && now - cur > Math.max(TF_MS[s.tf] * 0.6, 300000)) { s.lc[sym] = cur; s.dirty = true; continue; }
+            const ftf = FILTER_TF[s.tf]; const need = [sym + s.tf].concat(ftf === "self" ? [] : [sym + ftf]).filter(k => !cache[k]);
+            if (fetches + need.length > 16) continue;
+            let kl, fkl; try { fetches += need.length; kl = cache[sym + s.tf] || (cache[sym + s.tf] = await kfn(sym, s.tf)); fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await kfn(sym, ftf))); } catch (e) { continue; }
+            sig++; out.sh_sig = sig; s.lc[sym] = cur; s.dirty = true; if (kl.length < 60) continue;
+            const a = s.acct; if (a.positions.some(p => p.symbol === sym) || a.positions.length >= MAX_POSITIONS) continue;
+            const [side, score, agreeing] = signal(g, kl, fkl); if (side === null) continue;
+            const q = qs[sym]; if (!q || q.stale) continue; const atr = curAtr(kl); const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
+            const fill = entryFillM(market, sym, side, q);
+            a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++;
+          } }
+        for (const s of Object.values(sh)) if (s.acct.closed.length > 150) s.acct.closed = s.acct.closed.slice(-150);
+        this.champs = st.follows || {}; this.promos = st.promotions || []; await this.s.storage.put("shdash:" + market, this.buildShDash(sh, qs, now, nowIso, market)); await this.saveSh(sh, market);
+      } catch (e) { out.sh_err = String(e).slice(0, 160); }
       st.decisions = st.decisions.slice(-200); if (first && open) st.meta.initialised = true;
       st.meta.ticks++; st.meta.last_run = nowIso;
       try { const d = buildDash(st, qs, now, nowIso, market); let hist = (await this.s.storage.get("hist:" + market)) || []; hist.push({ ts: nowIso, [market]: d.equity }); if (hist.length > 1440) hist = hist.slice(-1440); await this.s.storage.put("hist:" + market, hist); d.history = hist; await this.s.storage.put("dash:" + market, d); } catch (e) { out.dash_err = String(e); } out.ms = Date.now() - t0; out.tasks = tasks;
@@ -245,6 +306,7 @@ export class Bot {
     if (u.pathname === "/tick") { const r = await this.tick(market); await this.s.storage.put("last:" + market, { at: iso(Date.now()), r }); return Response.json(r); }
     if (u.pathname === "/mark") { await this.s.storage.put("mark", { at: u.searchParams.get("at"), err: u.searchParams.get("err"), now: iso(Date.now()) }); return Response.json({}); }
     if (u.pathname === "/dash") return Response.json(await this.s.storage.get("dash:" + market) || { missing: true });
+    if (u.pathname === "/shadow") return Response.json(await this.s.storage.get("shdash:" + market) || { missing: true });
     if (u.pathname === "/lastmark") return Response.json(await this.s.storage.get("mark") || {});
     if (u.pathname === "/last") return Response.json(await this.s.storage.get("last:" + market) || {});
     const st = await this.s.storage.get("st:" + market);
@@ -259,6 +321,7 @@ export default {
   async fetch(req, env) {
     const u = new URL(req.url); const stub = env.BOT.get(env.BOT.idFromName("main"));
     if (u.pathname === "/state") { const r = await stub.fetch("https://do/state?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { status: r.status, headers: { ...CORS, "content-type": "application/json" } }); }
+    if (u.pathname === "/shadow") { const r = await stub.fetch("https://do/shadow?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json", "cache-control": "no-store" } }); }
     if (u.pathname === "/dash") { const r = await stub.fetch("https://do/dash?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/mark") { const r = await stub.fetch("https://do/lastmark"); return new Response(r.body, { headers: CORS }); }
     if (u.pathname === "/status") { const r = await stub.fetch("https://do/last?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }

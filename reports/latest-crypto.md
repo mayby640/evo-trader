@@ -40,26 +40,28 @@
 | g-9aa0e1 | 1d | 0 | random | adx,ema_trend,macd,news | 0 | 0% | +0.00$ |
 | g-7015b5 | 15m | 0 | llm | adx,ema_trend,rsi | 0 | 0% | +0.00$ |
 | g-c7c73e | 1h | 0 | llm | adx,ema_trend,macd | 0 | 0% | +0.00$ |
+| g-06a43e | 15m | 0 | llm | ema_trend,macd,rsi | 0 | 0% | +0.00$ |
 
 ## ماذا تعلّم النظام اليوم
 
-مفيش تغيير قابل للقياس النهارده: كل الفريمات من 5m لحد 1d سجلت صفر صفقات، والرصيد فضل 1000 من غير مكسب أو خسارة. كل الجينومات لسه جيل أول وبلا صفقات أو fitness، فمش ممكن نعرف إذا كانت التركيبات أو الفريمات نافعة. العناوين متباينة وفيها هبوط للبيتكوين وإشارات متعارضة، لكن مفيش دليل كافي لاستخلاص أثرها على الأداء. المطلوب دلوقتي جمع نتائج فعلية قبل الحكم أو زيادة المخاطرة.
+النهاردة مفيش أي تغيير حصل في أداء الاستراتيجيات، وده لأن مفيش أي صفقة اتفتحت في أي إطار زمني. ده طبيعي في بداية أي محاكاة أو لما تكون السوق هادية ومفيش فرص واضحة. اللي اتعلمناه إن الاستراتيجيات الحالية ملقيتش شروط دخول مناسبة لغاية دلوقتي. هنفضل نراقب ونشوف الأيام الجاية.
 
 ## رأيي وخطتي بكرة
 
-رأيي بصراحة يا صاحب النظام إن نتائج كل الفريمات غير حاسمة؛ مفيش صفقات على أي واحد منها، فده مش نجاح ولا خسارة. بكرة هجرّب جينومات أبسط على 15m و1h مع فلتر اتجاه وزخم، وأراقب هل بتنتج فرص قابلة للتقييم بدل ما أستنتج من بيانات صفرية. هحافظ على حجم صغير لحد ما يتوفر سجل صفقات كفاية.
+رأيي الصريح يا سيدي، لسه بدري أوي نحكم على أي حاجة، مفيش صفقات اتعملت خالص. بكرة هجرب أدخل استراتيجيات جديدة بتوليفات مختلفة من المؤشرات، خصوصًا على إطار الـ 15 دقيقة والساعة. ده عشان نزود فرص إننا نلاقي صفقات ونشوف أداء السوق مع مؤشرات متنوعة.
 
 ## التعديلات خلال آخر 24 ساعة وأسبابها
 
 - نموذج الذكاء الاصطناعي أضاف استراتيجيات: g-7015b5,g-c7c73e
+- نموذج الذكاء الاصطناعي أضاف استراتيجيات: g-06a43e,g-a6493a,g-ba7958
 
 ## عناوين الأخبار المستخدمة
 
+- ASEAN+3 agrees on initiative to explore crypto payments cooperation
+- Binance plans Asia hub in Bhutan, receives preliminary approval
 - Here’s what happened in crypto today
 - Franklin Templeton makes room for HYPE in crypto index ETF
 - Bitcoin whales pile into BTC despite shrinking profit cushion
 - China sets March 2027 rollout for blockchain identity regulations
 - Bitcoin price drops below $59K as Anthropic joins tech stock rebound
 - What was Coinbase worth while Nasdaq was closed?
-- Binance to launch tokenized IPO program after regulatory approval: Yi He
-- Brazil’s stock exchange pushes stablecoin launch back to 2027

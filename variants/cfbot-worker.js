@@ -278,7 +278,7 @@ export class Bot {
         const pf = st.meta.prev_follows || null, cf = st.follows || {}; st.promotions = st.promotions || [];
         if (pf) for (const tf of Object.keys(cf)) if (pf[tf] && pf[tf] !== cf[tf]) { const w = sh[cf[tf]]; const a = w ? w.acct : null; const wn = a ? a.closed.filter(t => t.pnl > 0).length : 0; st.promotions.push({ ts: nowIso, tf, from: pf[tf], to: cf[tf], training_trades: a ? a.closed.length : 0, training_wins: wn, training_pnl: a ? rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2) : 0, training_open: a ? a.positions.length : 0 }); st.dirty = true; }
         st.promotions = st.promotions.slice(-50); st.meta.prev_follows = Object.assign({}, cf);
-        this.syncSh(sh, st, market);
+        this.syncSh(sh, st, market); const lcm = (await this.s.storage.get("shlc:" + market)) || {}; const lcStr0 = JSON.stringify(lcm); for (const s2 of Object.values(sh)) s2.lc = lcm[s2.id] || null;
         if (open) for (const s of Object.values(sh)) { const fk = { accounts: { [s.tf]: s.acct }, dirty: false }; const cl = watch(fk, qs, now, nowIso); if (cl.length || fk.dirty) { s.dirty = true; for (const c of cl) c.genome = s.id; } }
         let sig = 0, fetches = 0; const act = Object.values(sh).filter(s => !s.retired && s.g && st.accounts[s.tf]); const rot = (st.meta.ticks || 0) % Math.max(1, act.length);
         const order = act.slice(rot).concat(act.slice(0, rot)); out.sh_new = 0;
@@ -300,7 +300,7 @@ export class Bot {
             a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++; s.dirty = true;
           } }
         for (const s of Object.values(sh)) if (s.acct.closed.length > 120) s.acct.closed = s.acct.closed.slice(-120);
-        this.champs = st.follows || {}; this.promos = st.promotions || []; await this.s.storage.put("shdash:" + market, this.buildShDash(sh, qs, now, nowIso, market)); await this.saveSh(sh, market);
+        this.champs = st.follows || {}; this.promos = st.promotions || []; await this.s.storage.put("shdash:" + market, this.buildShDash(sh, qs, now, nowIso, market)); await this.saveSh(sh, market); { const m2 = {}; for (const s2 of Object.values(sh)) if (s2.lc) m2[s2.id] = s2.lc; const str = JSON.stringify(m2); if (str !== lcStr0) await this.s.storage.put("shlc:" + market, m2); }
       } catch (e) { out.sh_err = String(e).slice(0, 160); }
       st.decisions = st.decisions.slice(-200); if (first && open) st.meta.initialised = true;
       st.meta.ticks++; st.meta.last_run = nowIso;

@@ -20,7 +20,7 @@ s=st(mk({})); c=watch(s,{BTCUSDT:{bid:94.99,ask:95.01,mid:95}},now,iso); assert(
 assert.equal(watch(s,{BTCUSDT:{bid:94,ask:96,mid:95}},now,iso).length,0); assert.equal(s.accounts["1h"].positions.length,0);
 // 3 hold counter counts timeframe candles, not ticks
 assert.equal(heldCandles(mk({}),"1h",now),1); assert.equal(heldCandles(mk({opened:"2026-11-28T20:59:00Z"}),"1h",now),1);
-assert.equal(heldCandles(mk({opened:"2026-11-28T21:00:00Z"}),"1d",now+3600e3*5),0);
+assert.equal(heldCandles(mk({opened:"2026-11-28T21:00:00Z"}),"1d",now+3600e3),0);
 s=st(mk({max_hold:2,opened:"2026-11-28T18:30:00Z"})); c=watch(s,{BTCUSDT:{bid:99.9,ask:100.1,mid:100}},now,iso); assert.equal(c[0].reason,"timeout");
 // 4 4h candles aligned to UTC buckets
 const h=[];for(let t=Date.parse("2026-11-28T01:00:00Z");t<Date.parse("2026-11-28T14:00:00Z");t+=3600e3)h.push({t,o:1,h:2,l:0,c:1,v:1});

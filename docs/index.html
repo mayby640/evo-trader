@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>لوحة المتداول الآلي — نظرة عامة</title>
-<link rel="stylesheet" href="style.css?v=3">
+<title>لوحة المتداول الآلي — evo-trader</title>
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header>
@@ -13,26 +13,15 @@
     · <a href="https://github.com/mayby640/evo-trader">المستودع</a></div>
 </header>
 <nav>
-  <a class="active" href="index.html">نظرة عامة</a>
-  <a href="crypto.html">كريبتو</a>
-  <a href="forex.html">فوركس</a>
+  <a href="#overview" data-tab="overview">نظرة عامة</a>
+  <a href="#crypto" data-tab="crypto">كريبتو</a>
+  <a href="#forex" data-tab="forex">فوركس</a>
 </nav>
-<main>
-  <div class="grid" id="cards"></div>
-  <div class="card">
-    <h2>منحنى الرصيد <span class="pill">Equity curve</span></h2>
-    <svg class="chart" id="chart" viewBox="0 0 800 200" preserveAspectRatio="none"></svg>
-    <div class="legend">
-      <span><span class="dot" style="background:#5b8cff"></span>كريبتو</span>
-      <span><span class="dot" style="background:#31c48d"></span>فوركس</span>
-    </div>
-  </div>
-</main>
+<main id="view"></main>
 <footer>
-  الأرقام تعليمية/تجريبية بالكامل. التقرير اليومي:
-  <a href="https://github.com/mayby640/evo-trader/blob/main/reports/latest-crypto.md">كريبتو</a> /
-  <a href="https://github.com/mayby640/evo-trader/blob/main/reports/latest-forex.md">فوركس</a>
+  التحكم عبر أزرار داخل الصفحة أو طلب في GitHub — لا مفاتيح ولا كلمات سر في الصفحة.
+  الأرقام تعليمية/تجريبية بالكامل.
 </footer>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>

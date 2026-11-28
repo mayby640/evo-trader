@@ -152,7 +152,17 @@ function pnlPct(u, qty) {
   return `<span class="${cls}">${p > 0 ? "+" : ""}${p.toFixed(2)}%</span>`;
 }
 
-function ts(iso) { return iso ? iso.replace("T", " ").replace("Z", "") : "—"; }
+const CAIRO_FMT = new Intl.DateTimeFormat("en-GB", {timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
+// stored data stays UTC; display is always Cairo time
+function ts(iso) {
+  if (!iso) return "—";
+  const s = /(Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : iso + "Z";
+  const d = new Date(s);
+  if (isNaN(d)) return iso;
+  const p = {};
+  CAIRO_FMT.formatToParts(d).forEach(x => { p[x.type] = x.value; });
+  return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
+}
 
 async function getJSON(path) {
   const r = await fetch(path + "?t=" + Date.now(), {cache: "no-store"});
@@ -178,7 +188,7 @@ function drawChart(el, hist, keys) {
   const colors = {crypto: "#5b8cff", forex: "#31c48d"};
   let out = `<line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="#26314f"/>
     <line x1="${pad}" y1="${pad}" x2="${pad}" y2="${H - pad}" stroke="#26314f"/>
-    <text x="${W - pad}" y="${H - 8}" fill="#93a0bd" font-size="15" text-anchor="end" direction="ltr">${esc(ts(hist[0].ts))} →</text>
+    <text x="${W - pad}" y="${H - 8}" fill="#93a0bd" font-size="15" text-anchor="end" direction="ltr">${esc(ts(hist[0].ts))} (القاهرة) →</text>
     <text x="8" y="${pad + 4}" fill="#93a0bd" font-size="16" text-anchor="start" direction="ltr">${Math.round(max)}$</text>
     <text x="8" y="${H - pad}" fill="#93a0bd" font-size="16" text-anchor="start" direction="ltr">${Math.round(min)}$</text>`;
   for (const k of keys) {
@@ -217,7 +227,7 @@ function marketCard(key, m, startBalance) {
 async function renderOverview() {
   const latest = await getJSON("data/latest.json");
   const hist = await getJSON("data/history.json").catch(() => []);
-  $("#gen").textContent = ts(latest.generated) + " UTC";
+  $("#gen").textContent = ts(latest.generated) + " (بتوقيت القاهرة)";
   const markets = latest.markets || {};
   const cards = ["crypto", "forex"].map(k => marketCard(k, markets[k], latest.start_balance)).join("");
   $("#view").innerHTML = `<div class="grid">${cards}</div>
@@ -301,7 +311,7 @@ function decisionsCard(market, decisions) {
     <h2>ليه دخلت وليه خرجت <span class="pill">Decision log ${(decisions || []).length}</span></h2>
     <div class="muted">سجل دائم لكل قرار: سبب الدخول (قوة الإشارة، حد الدخول، الأدوات المتفقة، الجينوم) وسبب الخروج (وقف/هدف/مدة/يدوي) والصافي بعد التكاليف. يُحفظ كبيانات تدريب.</div>
     <div class="tablewrap" style="margin-top:10px"><table>
-      <tr><th>الوقت</th><th>النوع</th><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>المنطق / السبب</th><th>الجينوم</th><th>الصافي</th></tr>
+      <tr><th>الوقت (القاهرة)</th><th>النوع</th><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>المنطق / السبب</th><th>الجينوم</th><th>الصافي</th></tr>
       ${rows || '<tr><td colspan="8" class="dim">لا قرارات مسجّلة بعد — يبدأ التسجيل مع أول دورة تشغيل بعد النشر</td></tr>'}
     </table></div>
   </div>`;
@@ -318,7 +328,7 @@ function historyTable(ledger) {
       <td>${ts(t.opened)}</td><td>${ts(t.closed)}</td>
     </tr>`).join("");
   return `<div class="tablewrap"><table>
-      <tr><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>الدخول</th><th>الخروج</th><th>الربح</th><th>%</th><th>السبب</th><th>فُتحت</th><th>أُغلقت</th></tr>
+      <tr><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>الدخول</th><th>الخروج</th><th>الربح</th><th>%</th><th>السبب</th><th>فُتحت (القاهرة)</th><th>أُغلقت (القاهرة)</th></tr>
       ${rows}
     </table></div>`;
 }
@@ -407,7 +417,7 @@ async function renderMarket(market) {
   const hist = await getJSON("data/history.json").catch(() => []);
   const ledger = await getJSON("data/trades-" + market + ".json").catch(() => []);
   const m = (latest.markets || {})[market];
-  $("#gen").textContent = ts(latest.generated) + " UTC";
+  $("#gen").textContent = ts(latest.generated) + " (بتوقيت القاهرة)";
   if (!m || m.missing) { $("#view").innerHTML = '<div class="card dim">لا توجد حالة بعد لهذا السوق.</div>'; return; }
 
   const acc = m.accounts || {};

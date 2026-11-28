@@ -1,1 +1,1 @@
-[]
+[{"symbol":"LINKUSDT","side":-1,"entry":9.139,"entry_mid":null,"exit":9.1348265,"exit_mid":9.1325,"qty_usd":100.0,"pnl":-0.15,"pnl_pct":-0.15,"fees":0.2,"swap":0.0,"gross":0.0457,"opened":"2026-11-28T15:59:06Z","closed":"2026-11-28T17:54:32Z","reason":"stop","tools":["ema_trend","obv","news"],"tf":"5m","market":"crypto"}]

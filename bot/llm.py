@@ -1,15 +1,14 @@
-"""Daily LLM self-review through free providers, no paid keys.
+"""Daily LLM self-review through a chain of free providers.
 
-GitHub Models (the original brain) was retired by GitHub on 2026-07-30; the
-old endpoint now answers every request with a plain-text "OK", so it is gone
-from the chain. Default provider is Pollinations (https://pollinations.ai),
-a free keyless OpenAI-compatible text API. A key-based provider can be set
-later through repo variables/secrets without code changes:
-  LLM_API_URL  (OpenAI-compatible chat completions URL)
-  LLM_API_KEY  (bearer token; empty = no auth header)
-  LLM_MODEL    (model id, default "openai")
-If every provider fails, a deterministic Arabic note is produced instead so
-the learning loop never breaks.
+Provider order mirrors the user's agent repo (mayby640/agent providers.json):
+Gemini, Groq, OpenRouter, then keyless Pollinations as the last resort. Keys
+reach the workflow only as repo secrets of mayby640/agent, mapped to env vars
+there; this file only ever reads env vars and never logs their values.
+
+Overrides (all optional): LLM_API_URL + LLM_API_KEY + LLM_MODEL force a single
+custom OpenAI-compatible provider; LLM_PROVIDER forces one chain provider by
+name. If every provider fails, a deterministic Arabic note is produced instead
+so the learning loop never breaks.
 """
 
 import json
@@ -17,8 +16,20 @@ import os
 import re
 import urllib.request
 
-DEFAULT_API_URL = "https://text.pollinations.ai/openai"
-DEFAULT_MODEL = "openai"
+PROVIDERS = [
+    {"name": "gemini",
+     "base": "https://generativelanguage.googleapis.com/v1beta/openai",
+     "key_env": "GEMINI_API_KEY", "model": "gemini-2.5-flash"},
+    {"name": "groq",
+     "base": "https://api.groq.com/openai/v1",
+     "key_env": "GROQ_API_KEY", "model": "openai/gpt-oss-120b"},
+    {"name": "openrouter",
+     "base": "https://openrouter.ai/api/v1",
+     "key_env": "OPENROUTER_API_KEY", "model": "openrouter/free"},
+    {"name": "pollinations",
+     "base": "https://text.pollinations.ai/openai",
+     "key_env": "", "model": "openai"},
+]
 
 SYSTEM = (
     "You are the research brain of a paper-trading evolution system. "
@@ -62,7 +73,7 @@ def review(summary, headlines):
     """Return {"note_ar", "opinion_plan_ar", "inject_genomes", "llm_ok"}."""
 
     payload = {
-        "model": DEFAULT_MODEL,
+        "model": "",  # set per provider in _once
         "messages": [
             {"role": "system", "content": SYSTEM},
             {"role": "user", "content": json.dumps(
@@ -74,17 +85,28 @@ def review(summary, headlines):
         "max_tokens": 3500,
         "temperature": 0.4,
     }
-    api_url = os.environ.get("LLM_API_URL") or DEFAULT_API_URL
-    api_key = os.environ.get("LLM_API_KEY") or ""
-    model = os.environ.get("LLM_MODEL") or DEFAULT_MODEL
-    payload["model"] = model
+    forced = os.environ.get("LLM_PROVIDER") or ""
+    if os.environ.get("LLM_API_URL"):
+        chain = [{"name": "custom", "base": os.environ["LLM_API_URL"],
+                  "key_env": "LLM_API_KEY",
+                  "model": os.environ.get("LLM_MODEL") or "default"}]
+    else:
+        chain = [pr for pr in PROVIDERS
+                 if not forced or pr["name"] == forced]
+        chain = [pr for pr in chain
+                 if not pr["key_env"] or os.environ.get(pr["key_env"])]
+    keys_in_play = [os.environ.get(pr["key_env"], "")
+                    for pr in chain if pr["key_env"]]
 
-    def _once():
+    def _once(pr):
+        api_key = os.environ.get(pr["key_env"], "") if pr["key_env"] else ""
+        payload["model"] = pr["model"]
         headers = {"Content-Type": "application/json"}
         if api_key:
             headers["Authorization"] = "Bearer %s" % api_key
         req = urllib.request.Request(
-            api_url, data=json.dumps(payload).encode("utf-8"),
+            pr["base"].rstrip("/") + "/chat/completions",
+            data=json.dumps(payload).encode("utf-8"),
             headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=90) as r:
@@ -126,10 +148,20 @@ def review(summary, headlines):
             raise RuntimeError("GET backup unparseable: %r" % (raw[:200],))
 
     try:
-        try:
-            parsed = _once()
-        except Exception:
-            parsed = _once_get()  # keyless GET backup before falling back
+        errors = []
+        parsed = None
+        for pr in chain:
+            try:
+                parsed = _once(pr)
+                break
+            except Exception as pe:  # noqa: BLE001 - try next provider
+                errors.append("%s: %s" % (pr["name"], str(pe)[:90]))
+        if parsed is None:
+            try:
+                parsed = _once_get()  # keyless GET backup before falling back
+            except Exception as ge:  # noqa: BLE001
+                errors.append("pollinations-get: %s" % str(ge)[:90])
+                raise RuntimeError(" | ".join(errors) if errors else str(ge))
         note = parsed.get("note_ar") or ""
         if not isinstance(note, str) or not note.strip():
             raise ValueError("empty note")
@@ -141,8 +173,10 @@ def review(summary, headlines):
                 "inject_genomes": seeds if isinstance(seeds, list) else [],
                 "llm_ok": True}
     except Exception as e:  # noqa: BLE001 - fall back, never break the loop
-        detail = ("%s: %s" % (type(e).__name__, str(e)))[:140]
-        detail = detail.replace(api_key, "***") if api_key else detail
+        detail = ("%s: %s" % (type(e).__name__, str(e)))[:200]
+        for k in keys_in_play:
+            if k:
+                detail = detail.replace(k, "***")
         note = _fallback_note(summary) + " (سبب التعذر: %s)" % detail
         return {"note_ar": note, "opinion_plan_ar": _fallback_opinion(summary),
                 "inject_genomes": [], "llm_ok": False}

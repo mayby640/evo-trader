@@ -194,9 +194,20 @@ export class Bot {
     else { try { const seed = await jget(SEED_URL(market)); for (const [id, a] of Object.entries(seed.shadows || {})) { const g = (seed.population || []).find(x => x.id === id); if (!g || !a) continue; m[id] = { id, tf: g.tf, g, retired: false, lc: null, acct: { balance: a.balance, positions: (a.positions || []).map(p => Object.assign({ market }, p)), closed: [] }, dirty: true }; } } catch (e) {} }
     this.sh[market] = m; return m;
   }
+  variants(st, market) {
+    const NV = 10, out = []; const base = {};
+    for (const g of Object.values(st.genomes || {}).concat(st.pop || [])) (base[g.tf] = base[g.tf] || []).push(g);
+    for (const tf of Object.keys(st.accounts)) { const b = base[tf] || []; if (!b.length) continue;
+      for (let i = 0; i < NV; i++) { const src = b[i % b.length]; let h = 2166136261; for (const ch of market + tf + i) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+        const r = () => { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; return h / 4294967296; };
+        const names = Object.keys(src.tools).sort(); let keep = names.slice(); if (keep.length >= 4 && r() < 0.5) keep.splice(Math.floor(r() * keep.length), 1);
+        const tools = {}; for (const n of keep) tools[n] = src.tools[n];
+        out.push(Object.assign({}, src, { id: "x" + tf + "-" + i, gen: 0, variant: true, base: src.id, tools, entry_min: Math.max(1, rnd(src.entry_min * (0.5 + r() * 0.8), 2)), stop_atr: rnd(src.stop_atr * (0.7 + r() * 0.7), 2), target_atr: rnd(src.target_atr * (0.7 + r() * 0.9), 2), max_hold: Math.max(4, Math.round(src.max_hold * (0.6 + r() * 0.9))), trail: r() < 0.5 })); } }
+    return out;
+  }
   syncSh(sh, st, market) {
     const ids = new Set();
-    for (const g of (st.pop || [])) { ids.add(g.id); let s = sh[g.id]; if (!s) s = sh[g.id] = { id: g.id, tf: g.tf, lc: null, acct: { balance: 1000, positions: [], closed: [] } }; s.g = g; s.tf = g.tf; if (s.retired) { s.retired = false; s.dirty = true; } if (!sh[g.id].__n) { sh[g.id].__n = 1; s.dirty = true; } }
+    for (const g of (st.pop || []).concat(this.variants(st, market))) { ids.add(g.id); let s = sh[g.id]; if (!s) s = sh[g.id] = { id: g.id, tf: g.tf, lc: null, acct: { balance: 1000, positions: [], closed: [] } }; s.g = g; s.tf = g.tf; if (s.retired) { s.retired = false; s.dirty = true; } if (!sh[g.id].__n) { sh[g.id].__n = 1; s.dirty = true; } }
     for (const s of Object.values(sh)) if (!ids.has(s.id) && !s.retired) { s.retired = true; s.dirty = true; }
   }
   buildShDash(sh, qs, now, nowIso, market) {
@@ -205,10 +216,10 @@ export class Bot {
       for (const p of a.positions) { const q = qs[p.symbol]; let u = null, px = null; if (q) { px = q.mid; const ex = exitFillM(market, p.symbol, p.side, q); const gross = p.side * (ex - p.entry) / p.entry * p.qty_usd; const sw = market === "forex" ? fxSwapUsd(p.symbol, p.side, p.qty_usd, p.entry, rolloversCrossed(p.opened, nowIso)) : 0; u = rnd(gross - p.qty_usd * (p.fee || 0) * 2 + sw, 2); unreal += u; }
         positions.push({ market, genome: s.id, tf: s.tf, symbol: p.symbol, side: p.side, entry: p.entry, stop: p.stop, target: p.target, qty_usd: p.qty_usd, opened: p.opened, price: px, unrealized: u, tools: p.tools || [] }); }
       const w = a.closed.filter(t => t.pnl > 0).length, g = s.g || {};
-      const isCh = Object.values(this.champs || {}).includes(s.id); genomes.push({ id: s.id, tf: s.tf, gen: g.gen || 0, retired: !!s.retired, status: isCh ? "promoted" : (s.retired ? "retired" : "training"), entry_min: g.entry_min, stop_atr: g.stop_atr, target_atr: g.target_atr, max_hold: g.max_hold, size_pct: g.size_pct, trail: !!g.trail, tools: Object.keys(g.tools || {}).sort(), balance: rnd(a.balance, 2), pnl_total: rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2), trades: a.closed.length, wins: w, losses: a.closed.length - w, winrate: a.closed.length ? rnd(w / a.closed.length * 100, 1) : 0, open: a.positions.length, unrealized: rnd(unreal, 2) });
+      const isCh = Object.values(this.champs || {}).includes(s.id); genomes.push({ id: s.id, tf: s.tf, gen: g.gen || 0, retired: !!s.retired, variant: !!g.variant, base: g.base || null, status: isCh ? "promoted" : (s.retired ? "retired" : "training"), entry_min: g.entry_min, stop_atr: g.stop_atr, target_atr: g.target_atr, max_hold: g.max_hold, size_pct: g.size_pct, trail: !!g.trail, tools: Object.keys(g.tools || {}).sort(), balance: rnd(a.balance, 2), pnl_total: rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2), trades: a.closed.length, wins: w, losses: a.closed.length - w, winrate: a.closed.length ? rnd(w / a.closed.length * 100, 1) : 0, open: a.positions.length, unrealized: rnd(unreal, 2) });
       for (const t of a.closed) ledger.push(Object.assign({ market, genome: s.id, tf: s.tf }, t)); }
     ledger.sort((x, y) => (x.closed || "").localeCompare(y.closed || ""));
-    return { generated: nowIso, market, training: true, champions: this.champs || {}, promotions: this.promos || [], genomes, positions, ledger: ledger.slice(-300) };
+    return { generated: nowIso, market, training: true, champions: this.champs || {}, promotions: this.promos || [], genomes, positions, ledger: ledger.slice(-400) };
   }
   async saveSh(sh, market) {
     const ent = {}; let newIdx = false; const old = await this.s.storage.get("shidx:" + market);
@@ -227,7 +238,8 @@ export class Bot {
       let qs;
       if (fx) { const cq = st.meta.fxq_at && now - st.meta.fxq_at < 600000 && !open ? (await this.s.storage.get("fxq")) : null; if (cq) qs = cq; else { qs = await fxQuotes(syms, now); st.meta.fxq_at = now; await this.s.storage.put("fxq", qs); } }
       else qs = await quotes(syms);
-      const kfn = fx ? fxKlines : klines;
+      this.kc = this.kc || {}; const KC = this.kc[market] = this.kc[market] || {};
+      const kfn0 = fx ? fxKlines : klines; const kfn = async (sym, tf) => { const cur = Math.floor(now / TF_MS[tf]); const c = KC[sym + tf]; if (c && c.cur === cur) return c.kl; const kl = await kfn0(sym, tf); KC[sym + tf] = { cur, kl }; return kl; };
       // 1) per-minute watch of own open positions
       const closed = open ? watch(st, qs, now, nowIso) : []; out.closed = closed.map(c => c.tf + ":" + c.symbol + ":" + c.reason);
       for (const c of closed) { st.decisions.push({ ts: nowIso, kind: "exit", market, tf: c.tf, symbol: c.symbol, side: c.side, role: "champion", genome: (st.follows || {})[c.tf], reason: c.reason, pnl: c.pnl, fees: c.fees, qty_usd: c.qty_usd, entry: c.entry, exit: c.exit, why: "خروج بسبب " + c.reason + " — الصافي " + c.pnl + "$ (عمولة " + c.fees + "$)" }); }
@@ -275,19 +287,19 @@ export class Bot {
           for (const sym of syms) {
             if (s.lc[sym] === cur) continue;
             if (!open) { s.lc[sym] = cur; continue; }
-            if (sig >= 10) break;
-            if (s.tf === "5m" && now - cur > Math.max(TF_MS[s.tf] * 0.6, 300000)) { s.lc[sym] = cur; s.dirty = true; continue; }
+            if (sig >= 160) break;
+            if (s.tf === "5m" && now - cur > Math.max(TF_MS[s.tf] * 0.6, 300000)) { s.lc[sym] = cur; continue; }
             const ftf = FILTER_TF[s.tf]; const need = [sym + s.tf].concat(ftf === "self" ? [] : [sym + ftf]).filter(k => !cache[k]);
-            if (fetches + need.length > 16) continue;
+            if (fetches + need.length > 30) continue;
             let kl, fkl; try { fetches += need.length; kl = cache[sym + s.tf] || (cache[sym + s.tf] = await kfn(sym, s.tf)); fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await kfn(sym, ftf))); } catch (e) { continue; }
-            sig++; out.sh_sig = sig; s.lc[sym] = cur; s.dirty = true; if (kl.length < 60) continue;
+            sig++; out.sh_sig = sig; s.lc[sym] = cur; if (kl.length < 60) continue;
             const a = s.acct; if (a.positions.some(p => p.symbol === sym) || a.positions.length >= MAX_POSITIONS) continue;
             const [side, score, agreeing] = signal(g, kl, fkl); if (side === null) continue;
             const q = qs[sym]; if (!q || q.stale) continue; const atr = curAtr(kl); const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
             const fill = entryFillM(market, sym, side, q);
-            a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++;
+            a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++; s.dirty = true;
           } }
-        for (const s of Object.values(sh)) if (s.acct.closed.length > 150) s.acct.closed = s.acct.closed.slice(-150);
+        for (const s of Object.values(sh)) if (s.acct.closed.length > 120) s.acct.closed = s.acct.closed.slice(-120);
         this.champs = st.follows || {}; this.promos = st.promotions || []; await this.s.storage.put("shdash:" + market, this.buildShDash(sh, qs, now, nowIso, market)); await this.saveSh(sh, market);
       } catch (e) { out.sh_err = String(e).slice(0, 160); }
       st.decisions = st.decisions.slice(-200); if (first && open) st.meta.initialised = true;

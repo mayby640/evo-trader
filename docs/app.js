@@ -590,26 +590,26 @@ async function renderTraining() {
     gen = gen || d.generated;
     const ch = d.champions || {};
     const tot = d.genomes.reduce((a, g) => ({t: a.t + g.trades, w: a.w + g.wins, l: a.l + g.losses, p: a.p + g.pnl_total, o: a.o + g.open}), {t: 0, w: 0, l: 0, p: 0, o: 0});
-    const gr = d.genomes.map(g => `<tr><td>${esc(g.id)}</td><td>${esc(g.tf)}</td><td>${esc(stl[g.status] || g.status)}</td><td>${g.trades}</td>
+    const gr = d.genomes.slice().sort((a, b) => b.trades - a.trades || b.open - a.open).map(g => `<tr><td>${esc(g.id)}</td><td>${esc(g.tf)}</td><td>${esc(g.variant ? "تدريب · متغيّر من " + g.base : (stl[g.status] || g.status))}</td><td>${g.trades}</td>
       <td><span class="pos">${g.wins}</span> / <span class="neg">${g.losses}</span></td><td>${pct(g.winrate)}</td><td class="${cls(g.pnl_total)}">${signed(g.pnl_total)}</td><td>${g.open}</td><td class="${cls(g.unrealized)}">${signed(g.unrealized)}</td>
       <td class="dim" style="font-size:11.5px;white-space:normal">${esc((g.tools || []).join(" "))}</td></tr>`).join("");
     const pr = (d.promotions || []).slice().reverse().map(p => `<tr><td>${ts(p.ts)}</td><td>${esc(p.tf)}</td><td>${esc(p.from)}</td><td>${esc(p.to)}</td><td>${p.training_trades} (${p.training_wins} ربح)</td><td class="${cls(p.training_pnl)}">${signed(p.training_pnl)}</td></tr>`).join("")
       || `<tr><td colspan="6" class="dim">لا ترقيات بعد منذ بداية السباق. البطل الحالي هو الأفضل في أداء التدريب حتى الآن.</td></tr>`;
     const op = d.positions.map(p => `<tr><td>${esc(p.genome)}</td><td>${esc(p.tf)}</td><td>${esc(p.symbol)}</td><td>${p.side === 1 ? "شراء" : "بيع"}</td><td>${esc(p.entry)}</td><td>${p.price == null ? "—" : esc(p.price)}</td><td>${money(p.qty_usd)}</td><td class="${cls(p.unrealized)}">${p.unrealized == null ? "—" : signed(p.unrealized)}</td><td>${ts(p.opened)}</td></tr>`).join("")
       || `<tr><td colspan="9" class="dim">لا صفقات تدريب مفتوحة.</td></tr>`;
-    const lg = d.ledger.slice().reverse().slice(0, 200).map(t => `<tr><td>${ts(t.closed)}</td><td>${esc(t.genome)}</td><td>${esc(t.tf)}</td><td>${esc(t.symbol)}</td><td>${t.side === 1 ? "شراء" : "بيع"}</td><td>${money(t.qty_usd)}</td><td class="${cls(t.pnl)}">${signed(t.pnl)}</td><td>${esc(t.reason)}</td></tr>`).join("")
+    const lg = d.ledger.slice().reverse().slice(0, 300).map(t => `<tr><td>${ts(t.closed)}</td><td>${esc(t.genome)}</td><td>${esc(t.tf)}</td><td>${esc(t.symbol)}</td><td>${t.side === 1 ? "شراء" : "بيع"}</td><td>${money(t.qty_usd)}</td><td class="${cls(t.pnl)}">${signed(t.pnl)}</td><td>${esc(t.reason)}</td></tr>`).join("")
       || `<tr><td colspan="8" class="dim">لا صفقات تدريب مغلقة بعد.</td></tr>`;
     const note = m === "forex" ? `<div class="dim" style="font-size:12.5px;margin-top:6px">السوق مقفول في الويكند: لا دخول ولا تنفيذ لصفقات التدريب أيضاً حتى الاثنين 00:00 بتوقيت القاهرة.</div>` : "";
     blocks += `<div class="card"><h2>${lbl[m]} · التدريب <span class="pill">${tot.t} صفقة مغلقة</span></h2>
       <div style="font-size:14px">إجمالي التدريب: <b class="pos">${tot.w} ربح</b> / <b class="neg">${tot.l} خسارة</b> · صافي <b class="${cls(tot.p)}">${signed(tot.p)}</b> · ${tot.o} مفتوحة</div>${note}
       <div class="dim" style="font-size:12.5px;margin:8px 0">البطل الحالي في التداول الحقيقي: ${Object.entries(ch).map(([k, v]) => k + " = " + esc(v)).join(" · ") || "—"}</div>
       <h3>الترقية من التدريب إلى التداول</h3><div style="overflow-x:auto"><table><thead><tr><th>الوقت</th><th>الإطار</th><th>البطل القديم</th><th>البطل الجديد</th><th>صفقات تدريبه قبل الترقية</th><th>صافيه</th></tr></thead><tbody>${pr}</tbody></table></div>
-      <h3>الجينومات في التدريب</h3><div style="overflow-x:auto"><table><thead><tr><th>الجينوم</th><th>الإطار</th><th>الحالة</th><th>صفقات</th><th>ربح / خسارة</th><th>نسبة الربح</th><th>صافي</th><th>مفتوحة</th><th>غير محقق</th><th>الأدوات</th></tr></thead><tbody>${gr}</tbody></table></div>
+      <h3>الجينومات في التدريب (${d.genomes.length})</h3><div style="overflow-x:auto"><table><thead><tr><th>الجينوم</th><th>الإطار</th><th>الحالة</th><th>صفقات</th><th>ربح / خسارة</th><th>نسبة الربح</th><th>صافي</th><th>مفتوحة</th><th>غير محقق</th><th>الأدوات</th></tr></thead><tbody>${gr}</tbody></table></div>
       <h3>صفقات التدريب المفتوحة</h3><div style="overflow-x:auto"><table><thead><tr><th>الجينوم</th><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>الدخول</th><th>الآن</th><th>المبلغ</th><th>غير محقق</th><th>فُتحت</th></tr></thead><tbody>${op}</tbody></table></div>
-      <h3>سجل صفقات التدريب المغلقة (آخر 200)</h3><div style="overflow-x:auto"><table><thead><tr><th>أُغلقت</th><th>الجينوم</th><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>المبلغ</th><th>الصافي</th><th>السبب</th></tr></thead><tbody>${lg}</tbody></table></div></div>`;
+      <h3>سجل صفقات التدريب المغلقة (آخر 300)</h3><div style="overflow-x:auto"><table><thead><tr><th>أُغلقت</th><th>الجينوم</th><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>المبلغ</th><th>الصافي</th><th>السبب</th></tr></thead><tbody>${lg}</tbody></table></div></div>`;
   }
   if (gen) $("#gen").textContent = ts(gen) + " (بتوقيت القاهرة)";
-  $("#view").innerHTML = `<div class="card" style="font-size:13.5px;line-height:1.7"><b>إزاي الدورة شغالة:</b> كل جينوم غير البطل بيتداول حساب تدريب ورقي منفصل بألف دولار (هنا بس). الأفضل أداءً في التدريب بيتم ترقيته ليبقى البطل. <b>صفحات كريبتو وفوركس في النسخة 4 فيها صفقات البطل الحقيقية فقط، من غير أي صفقة تدريب.</b> الجدول هنا له إحصائياته المنفصلة (ربح/خسارة وعدد الصفقات)، ومش داخل في رصيد التداول. كله ورقي ولا أوامر حقيقية.</div>${blocks}`;
+  $("#view").innerHTML = `<div class="card" style="font-size:13.5px;line-height:1.7"><b>إزاي الدورة شغالة:</b> كل جينوم غير البطل بيتداول حساب تدريب ورقي منفصل بألف دولار (هنا بس)، ومعاهم 10 جينومات «متغيّرة» لكل إطار (نسخ معدّلة من جينومات v3: حد دخول وستوب وهدف ومدة مختلفة) لزيادة عدد الصفقات. الأفضل أداءً في التدريب بيتم ترقيته ليبقى البطل. <b>صفحات كريبتو وفوركس في النسخة 4 فيها صفقات البطل الحقيقية فقط، من غير أي صفقة تدريب.</b> الجدول هنا له إحصائياته المنفصلة (ربح/خسارة وعدد الصفقات)، ومش داخل في رصيد التداول. كله ورقي ولا أوامر حقيقية.</div>${blocks}`;
 }
 
 const VNAMES = {"": "1 · الحالي", v2: "2 · الباتش فقط", v3: "3 · الباتش + إصلاحاتي", v4: "4 · Cloudflare"};

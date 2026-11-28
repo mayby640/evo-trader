@@ -12,7 +12,7 @@ import datetime
 import json
 import os
 
-from . import data, engine, evolution, genome as gm, llm, news, report as rep
+from . import costs, data, engine, evolution, genome as gm, llm, news, report as rep
 
 STATE_DIR = "state"
 REPORTS_DIR = "reports"
@@ -69,9 +69,9 @@ def save_state(market, state):
 
 
 def _fetch_all(market, symbols, tfs):
-    """Return (candles[tf][symbol], live_prices, failed)."""
+    """Return (candles[tf][symbol], quotes, failed)."""
     candles = {tf: {} for tf in tfs}
-    live_prices, failed = {}, []
+    quotes, failed = {}, []
     for sym in symbols:
         for tf in tfs:
             try:
@@ -82,10 +82,10 @@ def _fetch_all(market, symbols, tfs):
                     failed.append("%s/%s" % (sym, tf))
             except Exception:  # noqa: BLE001 - skip, keep the run alive
                 failed.append("%s/%s" % (sym, tf))
-        lp = data.live_price(market, sym)
-        if lp:
-            live_prices[sym] = lp
-    return candles, live_prices, failed
+        q = data.live_quote(market, sym)
+        if q:
+            quotes[sym] = q
+    return candles, quotes, failed
 
 
 def _filter_candles(tf, sym, candles, tfs):
@@ -110,7 +110,8 @@ def _trade_pass(market, state, allow_entries=True):
     conf = data.MARKET_CONF[market]
     tfs = conf["tfs"]
     symbols = data.CRYPTO_SYMBOLS if market == "crypto" else data.FOREX_SYMBOLS
-    candles, live_prices, failed = _fetch_all(market, symbols, tfs)
+    candles, quotes, failed = _fetch_all(market, symbols, tfs)
+    open_market = costs.market_open(market)
     headlines = news.fetch_headlines(market)
     asset_scores = news.score_headlines(headlines)
     now_iso = _iso(_now())
@@ -130,7 +131,8 @@ def _trade_pass(market, state, allow_entries=True):
                 actors.append((g, state["shadows"][g["id"]], False))
 
         for g, acct, is_champ in actors:
-            closed = engine.update_positions(acct, candles[tf], live_prices, now_iso)
+            closed = engine.update_positions(acct, candles[tf], quotes, now_iso,
+                                             market)
             if is_champ:
                 closed_now.extend((tf, t) for t in closed)
             for sym, kl in candles[tf].items():
@@ -152,6 +154,9 @@ def _trade_pass(market, state, allow_entries=True):
                     continue
                 if not allow_entries or acct.get("paused"):
                     continue
+                if not open_market:
+                    # the real market is closed: no fills on stale prices
+                    continue
                 if len(acct["positions"]) >= MAX_POSITIONS:
                     break
                 if side is None:
@@ -159,8 +164,11 @@ def _trade_pass(market, state, allow_entries=True):
                 if conf["long_only"] and side == -1:
                     continue
                 atr = gm.current_atr(kl)
-                pos = engine.open_position(acct, sym, side, kl[-1]["c"], atr,
-                                           g, now_iso, conf["fee"], agreeing)
+                q = quotes.get(sym)
+                if not q or q.get("stale"):
+                    continue
+                pos = engine.open_position(acct, sym, side, q, atr,
+                                           g, now_iso, agreeing, market)
                 if pos and is_champ:
                     opened_now.append((tf, pos))
 

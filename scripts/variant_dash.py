@@ -1,5 +1,5 @@
 """Per-variant dashboard data (read-only on every state). Reuses ops.build().
-Writes docs/data/<v>/{latest,history,trades-<market>}.json for v2, v3, v4.
+Writes docs/data/<v>/{latest,history,trades-<market>}.json for v4.
 v1 keeps its own existing docs/data files."""
 import json
 import os
@@ -34,7 +34,7 @@ def _cf_load(market):
 
 
 def main():
-    for v in ("v2", "v3", "v4"):
+    for v in ("v4",):
         ops.DOCS_DATA = os.path.join(ROOT, "docs", "data", v)
         ops.load_state = _cf_load if v == "v4" else _file_loader(v)
         print("== " + v)

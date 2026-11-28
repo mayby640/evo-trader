@@ -1,12 +1,10 @@
-"""Four-way paper-trading comparison (read-only on every bot's state).
+"""Two-way paper-trading comparison (read-only on every bot's state).
 
 v1  current live bot (state/<market>/state.json)           - untouched
-v2  outside engine patch only (variants/v2/state/...)       - own state
-v3  patch + extra fixes (variants/v3/state/...)             - own state
 v4  Cloudflare per-minute bot (served by the evo-cfbot Worker, own state)
 
 Everything is measured SINCE the common start snapshot (variants/baseline.json),
-so all four begin from the same balances/positions. Realized numbers only.
+so both begin from the same balances/positions. Realized numbers only.
 
   python3 scripts/compare.py init     # write baseline from the 3 file snapshots
   python3 scripts/compare.py build    # write docs/data/compare.json
@@ -23,8 +21,7 @@ BASE = os.path.join(ROOT, "variants", "baseline.json")
 OUT = os.path.join(ROOT, "docs", "data", "compare.json")
 CF_URL = "https://evo-cfbot.mahmouudelsayd640.workers.dev/state?market=%s"
 MARKETS = ["crypto", "forex"]
-NAMES = {"v1": "1 · الحالي (بدون تعديل)", "v2": "2 · الباتش الخارجي فقط",
-         "v3": "3 · الباتش + إصلاحاتي", "v4": "4 · الباتش + إصلاحاتي + Cloudflare كل دقيقة"}
+NAMES = {"v1": "1 · الحالي", "v4": "2 · Cloudflare كل دقيقة"}
 
 
 def _load(path):
@@ -38,7 +35,7 @@ def _load(path):
 def _state(v, market):
     if v == "v1":
         return _load(os.path.join(ROOT, "state", market, "state.json"))
-    if v in ("v2", "v3"):
+    if v == "v3":
         return _load(os.path.join(ROOT, "variants", v, "state", market, "state.json"))
     try:
         req = urllib.request.Request(CF_URL % market, headers={"User-Agent": "evo-compare"})

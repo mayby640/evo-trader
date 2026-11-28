@@ -585,7 +585,7 @@ async function renderCompare() {
 async function renderTraining() {
   const cls = v => (v > 0 ? "pos" : v < 0 ? "neg" : "");
   const lbl = {crypto: "كريبتو", forex: "فوركس"};
-  const stl = {training: "تدريب", promoted: "ترقّى للتداول الحقيقي", retired: "خرج من التدريب"};
+  const stl = {training: "تدريب", promoted: "ترقّى لحساب التداول الرئيسي (ورقي)", retired: "خرج من التدريب"};
   let blocks = "", gen = null;
   for (const m of ["crypto", "forex"]) {
     let d; try { const r = await fetch("https://evo-cfbot.mahmouudelsayd640.workers.dev/shadow?market=" + m + "&t=" + Date.now(), {cache: "no-store"}); d = await r.json(); } catch (e) { d = {missing: true}; }
@@ -605,17 +605,17 @@ async function renderTraining() {
     const note = m === "forex" ? `<div class="dim" style="font-size:12.5px;margin-top:6px">السوق مقفول في الويكند: لا دخول ولا تنفيذ لصفقات التدريب أيضاً حتى الاثنين 00:00 بتوقيت القاهرة.</div>` : "";
     blocks += `<div class="card"><h2>${lbl[m]} · التدريب <span class="pill">${tot.t} صفقة مغلقة</span></h2>
       <div style="font-size:14px">إجمالي التدريب: <b class="pos">${tot.w} ربح</b> / <b class="neg">${tot.l} خسارة</b> · صافي <b class="${cls(tot.p)}">${signed(tot.p)}</b> · ${tot.o} مفتوحة</div>${note}
-      <div class="dim" style="font-size:12.5px;margin:8px 0">البطل الحالي في التداول الحقيقي: ${Object.entries(ch).map(([k, v]) => k + " = " + esc(v)).join(" · ") || "—"}</div>
-      <h3>الترقية من التدريب إلى التداول</h3><div style="overflow-x:auto"><table><thead><tr><th>الوقت</th><th>الإطار</th><th>البطل القديم</th><th>البطل الجديد</th><th>صفقات تدريبه قبل الترقية</th><th>صافيه</th></tr></thead><tbody>${pr}</tbody></table></div>
+      <div class="dim" style="font-size:12.5px;margin:8px 0">البطل الحالي في حساب التداول الرئيسي (ورقي): ${Object.entries(ch).map(([k, v]) => k + " = " + esc(v)).join(" · ") || "—"}</div>
+      <h3>الترقية من التدريب إلى حساب التداول الرئيسي (ورقي)</h3><div style="overflow-x:auto"><table><thead><tr><th>الوقت</th><th>الإطار</th><th>البطل القديم</th><th>البطل الجديد</th><th>صفقات تدريبه قبل الترقية</th><th>صافيه</th></tr></thead><tbody>${pr}</tbody></table></div>
       <h3>الجينومات في التدريب (${d.genomes.length})</h3><div style="overflow-x:auto"><table><thead><tr><th>الجينوم</th><th>الإطار</th><th>الحالة</th><th>صفقات</th><th>ربح / خسارة</th><th>نسبة الربح</th><th>صافي</th><th>مفتوحة</th><th>غير محقق</th><th>الأدوات</th></tr></thead><tbody>${gr}</tbody></table></div>
       <h3>صفقات التدريب المفتوحة</h3><div style="overflow-x:auto"><table><thead><tr><th>الجينوم</th><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>الدخول</th><th>الآن</th><th>المبلغ</th><th>غير محقق</th><th>فُتحت</th></tr></thead><tbody>${op}</tbody></table></div>
       <h3>سجل صفقات التدريب المغلقة (آخر 300)</h3><div style="overflow-x:auto"><table><thead><tr><th>أُغلقت</th><th>الجينوم</th><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>المبلغ</th><th>الصافي</th><th>السبب</th></tr></thead><tbody>${lg}</tbody></table></div></div>`;
   }
   if (gen) $("#gen").textContent = ts(gen) + " (بتوقيت القاهرة)";
-  $("#view").innerHTML = `<div class="card" style="font-size:13.5px;line-height:1.7"><b>إزاي الدورة شغالة:</b> كل جينوم غير البطل بيتداول حساب تدريب ورقي منفصل بألف دولار (هنا بس)، ومعاهم 10 جينومات «متغيّرة» لكل إطار (نسخ معدّلة من جينومات v3: حد دخول وستوب وهدف ومدة مختلفة) لزيادة عدد الصفقات. الأفضل أداءً في التدريب بيتم ترقيته ليبقى البطل. <b>صفحات كريبتو وفوركس في النسخة 4 فيها صفقات البطل الحقيقية فقط، من غير أي صفقة تدريب.</b> الجدول هنا له إحصائياته المنفصلة (ربح/خسارة وعدد الصفقات)، ومش داخل في رصيد التداول. كله ورقي ولا أوامر حقيقية.</div>${blocks}`;
+  $("#view").innerHTML = `<div class="card" style="font-size:13.5px;line-height:1.7"><b>إزاي الدورة شغالة:</b> كل جينوم غير البطل بيتداول حساب تدريب ورقي منفصل بألف دولار (هنا بس)، ومعاهم 10 جينومات «متغيّرة» لكل إطار (نسخ معدّلة من جينومات البوت: حد دخول وستوب وهدف ومدة مختلفة) لزيادة عدد الصفقات. الأفضل أداءً في التدريب بيتم ترقيته ليبقى البطل. <b>صفحات كريبتو وفوركس في النسخة 4 فيها صفقات البطل فقط (حساب التداول الرئيسي، ورقي)، من غير أي صفقة تدريب.</b> الجدول هنا له إحصائياته المنفصلة (ربح/خسارة وعدد الصفقات)، ومش داخل في رصيد التداول. كله ورقي ولا أوامر حقيقية.</div>${blocks}`;
 }
 
-const VNAMES = {"": "1 · الحالي", v2: "2 · الباتش فقط", v3: "3 · الباتش + إصلاحاتي", v4: "4 · Cloudflare"};
+const VNAMES = {"": "1 · الحالي", v4: "2 · Cloudflare كل دقيقة"};
 function buildNav(view) {
   const nav = document.querySelector("nav");
   const base = VAR ? "#" + VAR : "";
@@ -630,7 +630,7 @@ function buildNav(view) {
 
 async function route() {
   let raw = (location.hash || "#overview").replace("#", "").split("?")[0];
-  const mm = raw.match(/^(v[234])(?:\/(.*))?$/);
+  const mm = raw.match(/^(v4)(?:\/(.*))?$/);
   VAR = mm ? mm[1] : "";
   if (mm) raw = mm[2] || "overview";
   const view = (raw === "crypto" || raw === "forex" || raw === "compare" || (raw === "training" && VAR === "v4")) ? raw : "overview";

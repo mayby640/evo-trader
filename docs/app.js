@@ -302,6 +302,7 @@ function decisionsCard(market, decisions) {
       <td dir="ltr">${esc(d.tf)}</td>
       <td>${esc(d.symbol)}</td>
       <td>${sideTxt(d.side)}</td>
+      <td>${d.qty_usd != null ? money(d.qty_usd) : "—"}</td>
       <td style="white-space:normal;max-width:520px">${esc(d.why || "")}</td>
       <td dir="ltr">${esc(d.genome || "")}${d.gen !== undefined && d.gen !== null ? " (g" + d.gen + ")" : ""}</td>
       <td>${pnl}</td>
@@ -311,7 +312,7 @@ function decisionsCard(market, decisions) {
     <h2>ليه دخلت وليه خرجت <span class="pill">Decision log ${(decisions || []).length}</span></h2>
     <div class="muted">سجل دائم لكل قرار: سبب الدخول (قوة الإشارة، حد الدخول، الأدوات المتفقة، الجينوم) وسبب الخروج (وقف/هدف/مدة/يدوي) والصافي بعد التكاليف. يُحفظ كبيانات تدريب.</div>
     <div class="tablewrap" style="margin-top:10px"><table>
-      <tr><th>الوقت (القاهرة)</th><th>النوع</th><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>المنطق / السبب</th><th>الجينوم</th><th>الصافي</th></tr>
+      <tr><th>الوقت (القاهرة)</th><th>النوع</th><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>المبلغ</th><th>المنطق / السبب</th><th>الجينوم</th><th>الصافي</th></tr>
       ${rows || '<tr><td colspan="8" class="dim">لا قرارات مسجّلة بعد — يبدأ التسجيل مع أول دورة تشغيل بعد النشر</td></tr>'}
     </table></div>
   </div>`;
@@ -323,12 +324,12 @@ function historyTable(ledger) {
   }
   const rows = ledger.slice().reverse().map(t => `<tr>
       <td>${esc(t.tf)}</td><td>${esc(t.symbol)}</td><td>${sideTxt(t.side)}</td>
-      <td>${px(t.entry)}</td><td>${px(t.exit)}</td><td>${signed(t.pnl)}</td>
+      <td>${t.qty_usd != null ? money(t.qty_usd) : "—"}</td><td>${px(t.entry)}</td><td>${px(t.exit)}</td><td>${signed(t.pnl)}</td>
       <td>${pct(t.pnl_pct)}</td><td>${esc(t.reason)}</td>
       <td>${ts(t.opened)}</td><td>${ts(t.closed)}</td>
     </tr>`).join("");
   return `<div class="tablewrap"><table>
-      <tr><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>الدخول</th><th>الخروج</th><th>الربح</th><th>%</th><th>السبب</th><th>فُتحت (القاهرة)</th><th>أُغلقت (القاهرة)</th></tr>
+      <tr><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>المبلغ</th><th>الدخول</th><th>الخروج</th><th>الربح</th><th>%</th><th>السبب</th><th>فُتحت (القاهرة)</th><th>أُغلقت (القاهرة)</th></tr>
       ${rows}
     </table></div>`;
 }

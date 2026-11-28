@@ -106,6 +106,7 @@ def _genome_by_id(state, gid):
 
 def market_summary(market, state, cache):
     accounts = {}
+    decisions = (state.get("decisions") or [])[-120:]
     total_balance = 0.0
     total_unreal = 0.0
     total_open = 0
@@ -194,6 +195,7 @@ def market_summary(market, state, cache):
         "llm_injected": injected,
         "accounts": accounts,
         "positions": positions_out,
+        "decisions": decisions,
         "learning": (state.get("learning_log") or [{}])[-1],
     }
 

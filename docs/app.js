@@ -243,8 +243,8 @@ function marketBlock(market, m, ledger, startBalance) {
       <td><span dir="ltr">${esc(p.tf)}</span></td>
       <td>${esc(p.symbol)}</td><td>${sideTxt(p.side)}</td>
       <td>${money(p.qty_usd)}</td><td>${px(p.entry)}</td>
-      <td>${px(p.price)}</td>
-      <td>${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
+      <td dir="ltr" data-live-price="${esc(p.symbol)}">${px(p.price)}</td>
+      <td dir="ltr" data-live-pnl="${esc(p.symbol)}" data-side="${p.side}" data-entry="${p.entry}" data-qty="${p.qty_usd}">${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
       <td dir="ltr" style="font-variant-numeric:tabular-nums" data-opened="${esc(p.opened || "")}">${elapsedStr(p.opened)}</td>
       <td dir="ltr" style="font-variant-numeric:tabular-nums">${(() => {const h = holdLeft(p); return h ? h.left + " دورة (~" + h.approx + ")" : '<span class="dim">—</span>';})()}</td>
       <td style="white-space:nowrap">

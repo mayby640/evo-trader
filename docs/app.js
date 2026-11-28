@@ -578,7 +578,7 @@ async function renderCompare() {
       <div style="overflow-x:auto"><table><thead><tr><th>النسخة</th><th>الرصيد</th><th>صافي الربح</th><th>صفقات مغلقة</th>
       <th>ربح/خسارة</th><th>نسبة الربح</th><th>العمولات</th><th>مفتوحة</th><th>الأطر</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
   }).join("");
-  $("#view").innerHTML = `<div class="card dim" style="font-size:13px">أربع نسخ ورقية بنفس نقطة البداية (${ts(d.t0)}) وكل نسخة بحسابها المنفصل.
+  $("#view").innerHTML = `<div class="card dim" style="font-size:13px">نسختان ورقيتان بنفس نقطة البداية (${ts(d.t0)}) وكل واحدة بحسابها المنفصل.
     الأرقام المحققة فقط. الفروق في الأيام الأولى ضجيج؛ لا معنى لها قبل مئات الصفقات المغلقة لكل نسخة.</div>${blocks}`;
 }
 

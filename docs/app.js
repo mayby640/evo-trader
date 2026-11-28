@@ -17,6 +17,14 @@ function signed(v) {
   const n = Number(v), cls = n > 0 ? "up" : (n < 0 ? "down" : "dim");
   return `<span class="${cls}">${n > 0 ? "+" : ""}${money(n)}</span>`;
 }
+function px(v) {
+  if (v === null || v === undefined || v === "") return "—";
+  const n = Number(v);
+  if (!isFinite(n)) return String(v);
+  const a = Math.abs(n);
+  const d = a >= 1000 ? 2 : (a >= 100 ? 3 : (a >= 1 ? 4 : 5));
+  return n.toFixed(d);
+}
 function pct(v) { return (v === null || v === undefined) ? "—" : Number(v).toFixed(1) + "%"; }
 function sideTxt(s) {
   if (s === 1) return '<span class="up">شراء</span>';
@@ -139,15 +147,15 @@ function tfSection(market, tf, a) {
         <td>${sideTxt(s.side)}</td>
         <td>${confBar(s.confidence)}</td>
         <td>${s.score}</td>
-        <td>${s.price === null || s.price === undefined ? "—" : s.price}</td>
+        <td>${px(s.price)}</td>
         <td style="white-space:normal">${esc((s.agreeing || []).join(", ")) || '<span class="dim">—</span>'}</td>
       </tr>`).join("")
     : `<tr><td colspan="6" class="dim">لا إشارات مسجّلة بعد — تُسجَّل مع أول دورة تشغيل بعد النشر</td></tr>`;
   const positions = (a.positions || []);
   const posRows = positions.length ? positions.map(p => `<tr>
       <td>${esc(p.symbol)}</td><td>${sideTxt(p.side)}</td>
-      <td>${money(p.qty_usd)}</td><td>${p.entry}</td>
-      <td>${p.price == null ? "—" : p.price}</td>
+      <td>${money(p.qty_usd)}</td><td>${px(p.entry)}</td>
+      <td>${px(p.price)}</td>
       <td>${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
       <td>${duration(p.opened)}</td>
       <td><a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + tf, "/close " + market + " " + tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق الآن</a></td>
@@ -186,7 +194,7 @@ function historyTable(ledger) {
   }
   const rows = ledger.slice().reverse().map(t => `<tr>
       <td>${esc(t.tf)}</td><td>${esc(t.symbol)}</td><td>${sideTxt(t.side)}</td>
-      <td>${t.entry}</td><td>${t.exit}</td><td>${signed(t.pnl)}</td>
+      <td>${px(t.entry)}</td><td>${px(t.exit)}</td><td>${signed(t.pnl)}</td>
       <td>${pct(t.pnl_pct)}</td><td>${esc(t.reason)}</td>
       <td>${ts(t.opened)}</td><td>${ts(t.closed)}</td>
     </tr>`).join("");
@@ -207,8 +215,8 @@ function marketBlock(market, m, ledger, startBalance) {
   const posRows = pos.length ? pos.map(p => `<tr>
       <td><span dir="ltr">${esc(p.tf)}</span></td>
       <td>${esc(p.symbol)}</td><td>${sideTxt(p.side)}</td>
-      <td>${money(p.qty_usd)}</td><td>${p.entry}</td>
-      <td>${p.price == null ? "—" : p.price}</td>
+      <td>${money(p.qty_usd)}</td><td>${px(p.entry)}</td>
+      <td>${px(p.price)}</td>
       <td>${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
       <td>${duration(p.opened)}</td>
       <td><a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + p.tf, "/close " + market + " " + p.tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق الآن</a></td>

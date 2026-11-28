@@ -61,6 +61,15 @@ function elapsedStr(iso) {
   const p2 = n => String(n).padStart(2, "0");
   return h > 0 ? h + ":" + p2(m) + ":" + p2(ss) : p2(m) + ":" + p2(ss);
 }
+function holdLeft(p) {
+  const mh = Number(p.max_hold), hc = Number(p.hold_candles);
+  if (!mh || isNaN(mh)) return null;
+  const left = Math.max(0, mh - (isNaN(hc) ? 0 : hc));
+  // the bot counts one "candle" per run; keep-alive runs ~every 15 min
+  const mins = left * 15;
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return {left: left, approx: h > 0 ? h + ":" + String(m).padStart(2, "0") + " س" : m + " د"};
+}
 function startTicker() {
   if (window.__tick) clearInterval(window.__tick);
   const paint = () => document.querySelectorAll("[data-opened]").forEach(el => {
@@ -237,8 +246,9 @@ function marketBlock(market, m, ledger, startBalance) {
       <td>${px(p.price)}</td>
       <td>${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
       <td dir="ltr" style="font-variant-numeric:tabular-nums" data-opened="${esc(p.opened || "")}">${elapsedStr(p.opened)}</td>
+      <td dir="ltr" style="font-variant-numeric:tabular-nums">${(() => {const h = holdLeft(p); return h ? h.left + " دورة (~" + h.approx + ")" : '<span class="dim">—</span>';})()}</td>
       <td><a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + p.tf, "/close " + market + " " + p.tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق الآن</a></td>
-    </tr>`).join("") : `<tr><td colspan="10" class="dim">لا صفقات مفتوحة الآن في هذا السوق</td></tr>`;
+    </tr>`).join("") : `<tr><td colspan="11" class="dim">لا صفقات مفتوحة الآن في هذا السوق</td></tr>`;
 
   return `<div class="card" id="market-${market}">
     <h2>سوق ${MARKET_AR[market]} <span class="pill">${MARKET_AR[market]} market</span></h2>
@@ -259,10 +269,19 @@ function marketBlock(market, m, ledger, startBalance) {
 
     <h2 style="margin-top:4px;font-size:14px">الصفقات المفتوحة في ${MARKET_AR[market]} — كل الإطارات <span class="pill">Open ${pos.length}</span></h2>
     <div class="tablewrap"><table>
-      <tr><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>مبلغ الدخول</th><th>سعر الدخول</th><th>السعر الآن</th><th>الربح/الخسارة</th><th>%</th><th>المدة</th><th></th></tr>
+      <tr><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>مبلغ الدخول</th><th>سعر الدخول</th><th>السعر الآن</th><th>الربح/الخسارة</th><th>%</th><th>المدة (حي)</th><th>المتبقي</th><th></th></tr>
       ${posRows}
     </table></div>
-    <div class="muted" style="margin-top:8px">عمود «المدة» عدّاد حقيقي يعمل كل ثانية (ساعة:دقيقة:ثانية) منذ لحظة الدخول. البوت حالياً <b>لا يحدد مدة قصوى للصفقة</b>، فمفيش عدّاد تنازلي — الصفقة تُغلق بالوقف أو الهدف أو بزر «إغلاق الآن».</div>
+    <div class="muted" style="margin-top:8px">
+      <b>المدة:</b> عدّاد حي يعمل كل ثانية (ساعة:دقيقة:ثانية) منذ لحظة الدخول.
+      <b>المتبقي:</b> عدد الدورات المتبقية قبل الإغلاق التلقائي بسبب انتهاء المدة (max_hold من الجينوم)، والوقت التقريبي جنبه محسوب على ~15 دقيقة للدورة — البوت بيعدّ <b>دورات تشغيل</b> مش ساعات، فالرقم تقريبي.
+    </div>
+    <div class="note" style="margin-top:10px">
+      <b>فرق الإغلاق المبكر بين كريبتو وفوركس:</b>
+      <br>• <b>السعر:</b> كريبتو = سعر Binance الحي 24/7. فوركس = سعر Yahoo، وفي الويكند السوق مقفول فالسعر بيكون آخر سعر الجمعة — يعني «إغلاق الآن» على فوركس نهاية الأسبوع يحقق الربح/الخسارة على سعر قديم مش سعر حقيقي. لو السعر مش متاح أصلاً، الإغلاق بيترفض ومفيش أي تغيير في الدفتر.
+      <br>• <b>العمولة:</b> تُخصم ذهاب وعودة عند الإغلاق: كريبتو 0.1% لكل جهة (0.24$ على صفقة 120$)، فوركس 0.02% لكل جهة (0.048$ على صفقة 120$). يعني إغلاق كريبتو أغلى 5 أضعاف.
+      <br>• <b>السبريد/الانزلاق:</b> غير محسوب في السوقين — العمولة الثابتة هي كل التكلفة، فنتائج فوركس الورقية متفائلة شوية.
+    </div>
     <div class="note" style="margin-top:10px">
       <b>لو أغلقت الصفقة الآن وهي رابحة:</b> تُغلق بسعر السوق الحالي فوراً، ويُضاف الربح (أو الخسارة) إلى رصيد الإطار الوهمي،
       ويتوقف وقف الخسارة والهدف الخاص بالبوت عن هذه الصفقة، ويتحرر مكانها لدخول جديد. والسجل يحتفظ بالصفقة كاملة.

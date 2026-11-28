@@ -91,11 +91,16 @@ function drawChart(el, hist, keys) {
   el.innerHTML = out;
 }
 
+function baseOf(m, startBalance) {
+  const sb = Number(startBalance || 1000);
+  const n = m && m.accounts ? Object.keys(m.accounts).length : 0;
+  return sb * (n || 1);
+}
 function marketCard(key, m, startBalance) {
   if (!m || m.missing) {
     return `<div class="card"><h2>${MARKET_AR[key]}</h2><div class="dim">لا توجد حالة بعد</div></div>`;
   }
-  const pnl = m.equity - (startBalance || 1000);
+  const pnl = m.equity - baseOf(m, startBalance);
   return `<div class="card">
     <h2>${MARKET_AR[key]} <span class="pill ${m.paused ? "off" : "on"}">${m.paused ? "متوقف" : "يعمل"}</span></h2>
     <div class="big">${money(m.equity)}</div>
@@ -184,10 +189,9 @@ function tfSection(market, tf, a) {
   </div>`;
 }
 
-function historySection(market, ledger) {
+function historyTable(ledger) {
   if (!ledger || !ledger.length) {
-    return `<div class="card"><h2>سجل الصفقات <span class="pill">Trade history</span></h2>
-      <div class="dim">لا صفقات مغلقة بعد. السجل لا يُحذف أبداً — كل صفقة مغلقة تُضاف إليه.</div></div>`;
+    return `<div class="dim" style="padding:10px 0">لا صفقات مغلقة بعد. السجل لا يُحذف أبداً — كل صفقة مغلقة تُضاف إليه.</div>`;
   }
   const rows = ledger.slice().reverse().map(t => `<tr>
       <td>${esc(t.tf)}</td><td>${esc(t.symbol)}</td><td>${sideTxt(t.side)}</td>
@@ -195,12 +199,61 @@ function historySection(market, ledger) {
       <td>${pct(t.pnl_pct)}</td><td>${esc(t.reason)}</td>
       <td>${ts(t.opened)}</td><td>${ts(t.closed)}</td>
     </tr>`).join("");
-  return `<div class="card"><h2>سجل الصفقات الكامل <span class="pill">${ledger.length} صفقة</span></h2>
-    <div class="muted">كل صفقة مغلقة تُسجَّل هنا نهائياً، حتى بعد إعادة ضبط الرصيد.</div>
-    <div class="tablewrap" style="margin-top:10px"><table>
+  return `<div class="tablewrap"><table>
       <tr><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>الدخول</th><th>الخروج</th><th>الربح</th><th>%</th><th>السبب</th><th>فُتحت</th><th>أُغلقت</th></tr>
       ${rows}
-    </table></div></div>`;
+    </table></div>`;
+}
+
+function marketBlock(market, m, ledger, startBalance) {
+  const base = baseOf(m, startBalance);
+  const nAcc = m.accounts ? Object.keys(m.accounts).length : 0;
+  const wins = (ledger || []).filter(t => Number(t.pnl) > 0).length;
+  const losses = (ledger || []).filter(t => Number(t.pnl) < 0).length;
+  const closed = wins + losses;
+  const wr = closed ? (wins / closed) * 100 : null;
+  const pos = m.positions || [];
+  const posRows = pos.length ? pos.map(p => `<tr>
+      <td><span dir="ltr">${esc(p.tf)}</span></td>
+      <td>${esc(p.symbol)}</td><td>${sideTxt(p.side)}</td>
+      <td>${money(p.qty_usd)}</td><td>${p.entry}</td>
+      <td>${p.price == null ? "—" : p.price}</td>
+      <td>${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
+      <td>${duration(p.opened)}</td>
+      <td><a class="btn warn" href="${issueLink("إغلاق " + p.symbol + " — " + market + " " + p.tf, "/close " + market + " " + p.tf + " " + p.symbol)}" target="_blank" rel="noopener">إغلاق الآن</a></td>
+    </tr>`).join("") : `<tr><td colspan="10" class="dim">لا صفقات مفتوحة الآن في هذا السوق</td></tr>`;
+
+  return `<div class="card" id="market-${market}">
+    <h2>سوق ${MARKET_AR[market]} <span class="pill">${MARKET_AR[market]} market</span></h2>
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap;margin:6px 0 14px">
+      <div>
+        <div class="dim" style="font-size:12.5px">الرصيد الأساسي (رأس المال الابتدائي)</div>
+        <div style="font-size:22px;font-weight:700;margin-top:2px">${money(base)}</div>
+        <div class="dim" style="font-size:12px">${money(startBalance || 1000)} × ${nAcc} إطار زمني</div>
+      </div>
+      <div style="text-align:left">
+        <div class="dim" style="font-size:12.5px">كل الوقت — صفقات مغلقة</div>
+        <div style="font-size:18px;font-weight:700;margin-top:2px">
+          <span class="up">${wins} رابحة</span> · <span class="down">${losses} خاسرة</span>
+        </div>
+        <div class="dim" style="font-size:12px">${closed ? "نسبة الربح " + pct(wr) : "لا صفقات مغلقة بعد"}</div>
+      </div>
+    </div>
+
+    <h2 style="margin-top:4px;font-size:14px">الصفقات المفتوحة في ${MARKET_AR[market]} — كل الإطارات <span class="pill">Open ${pos.length}</span></h2>
+    <div class="tablewrap"><table>
+      <tr><th>الإطار</th><th>الرمز</th><th>الاتجاه</th><th>مبلغ الدخول</th><th>سعر الدخول</th><th>السعر الآن</th><th>الربح/الخسارة</th><th>%</th><th>المدة</th><th></th></tr>
+      ${posRows}
+    </table></div>
+    <div class="note" style="margin-top:10px">
+      <b>لو أغلقت الصفقة الآن وهي رابحة:</b> تُغلق بسعر السوق الحالي فوراً، ويُضاف الربح (أو الخسارة) إلى رصيد الإطار الوهمي،
+      ويتوقف وقف الخسارة والهدف الخاص بالبوت عن هذه الصفقة، ويتحرر مكانها لدخول جديد. والسجل يحتفظ بالصفقة كاملة.
+    </div>
+
+    <h2 style="margin-top:18px;font-size:14px">سجل ${MARKET_AR[market]} الكامل — كل الصفقات الرابحة والخاسرة <span class="pill">${(ledger || []).length} صفقة</span></h2>
+    <div class="muted" style="margin:-4px 0 8px">كل صفقة مغلقة تُسجَّل هنا نهائياً، حتى بعد إعادة ضبط الرصيد. الأحدث أولاً.</div>
+    ${historyTable(ledger)}
+  </div>`;
 }
 
 async function renderMarket(market) {
@@ -213,7 +266,7 @@ async function renderMarket(market) {
 
   const acc = m.accounts || {};
   const tfs = Object.keys(acc).sort((a, b) => TF_ORDER.indexOf(a) - TF_ORDER.indexOf(b));
-  const pnl = m.equity - (latest.start_balance || 1000);
+  const pnl = m.equity - baseOf(m, latest.start_balance);
   const head = `<div class="grid">
     <div class="card"><h2>${MARKET_AR[market]} <span class="pill ${m.paused ? "off" : "on"}">${m.paused ? "متوقف كلياً" : "يعمل"}</span></h2>
       <div class="big">${money(m.equity)}</div>
@@ -236,7 +289,7 @@ async function renderMarket(market) {
     return tfSection(market, tf, a);
   }).join("");
 
-  $("#view").innerHTML = head + sections + historySection(market, ledger);
+  $("#view").innerHTML = head + marketBlock(market, m, ledger, latest.start_balance) + sections;
   drawChart($("#chart"), hist, [market]);
   const lastP = hist.length ? hist[hist.length - 1] : null;
   if (lastP) $("#chartinfo").textContent = `${hist.length} نقطة · آخر قيمة ${money(lastP[market])}`;
@@ -249,7 +302,7 @@ function setActiveTab(view) {
 }
 
 async function route() {
-  const raw = (location.hash || "#overview").replace("#", "");
+  const raw = (location.hash || "#overview").replace("#", "").split("?")[0];
   const view = (raw === "crypto" || raw === "forex") ? raw : "overview";
   setActiveTab(view);
   try {

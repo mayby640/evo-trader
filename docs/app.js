@@ -43,7 +43,7 @@ async function getJSON(path) {
 }
 
 function drawChart(el, hist, keys) {
-  const W = 800, H = 200, pad = 34;
+  const W = 800, H = 200, pad = 44;
   if (!el) return;
   if (!hist || !hist.length) {
     el.innerHTML = `<text x="16" y="100" fill="#93a0bd" font-size="13">لا توجد نقاط بعد — يبدأ المنحنى بعد أول تحديث</text>`;
@@ -60,9 +60,9 @@ function drawChart(el, hist, keys) {
   const colors = {crypto: "#5b8cff", forex: "#31c48d"};
   let out = `<line x1="${pad}" y1="${H - pad}" x2="${W - pad}" y2="${H - pad}" stroke="#26314f"/>
     <line x1="${pad}" y1="${pad}" x2="${pad}" y2="${H - pad}" stroke="#26314f"/>
-    <text x="${W - pad}" y="${H - 8}" fill="#93a0bd" font-size="11" text-anchor="end">${esc(ts(hist[0].ts))} →</text>
-    <text x="6" y="${pad + 4}" fill="#93a0bd" font-size="10" text-anchor="start">${Math.round(max)}$</text>
-    <text x="6" y="${H - pad}" fill="#93a0bd" font-size="10" text-anchor="start">${Math.round(min)}$</text>`;
+    <text x="${W - pad}" y="${H - 8}" fill="#93a0bd" font-size="15" text-anchor="end">${esc(ts(hist[0].ts))} →</text>
+    <text x="8" y="${pad + 4}" fill="#93a0bd" font-size="16" text-anchor="start">${Math.round(max)}$</text>
+    <text x="8" y="${H - pad}" fill="#93a0bd" font-size="16" text-anchor="start">${Math.round(min)}$</text>`;
   for (const k of keys) {
     const pts = hist.map((p, i) => (p[k] == null ? null : [x(i), y(Number(p[k]))])).filter(Boolean);
     if (!pts.length) continue;

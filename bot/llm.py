@@ -62,7 +62,7 @@ def review(summary, headlines):
     """Return {"note_ar", "opinion_plan_ar", "inject_genomes", "llm_ok"}."""
 
     payload = {
-        "model": MODEL,
+        "model": DEFAULT_MODEL,
         "messages": [
             {"role": "system", "content": SYSTEM},
             {"role": "user", "content": json.dumps(

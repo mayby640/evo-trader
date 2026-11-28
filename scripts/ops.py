@@ -17,6 +17,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
+from bot import costs  # noqa: E402
 from bot import data as bdata  # noqa: E402
 from bot import engine  # noqa: E402
 
@@ -66,6 +67,36 @@ def _price(market, symbol, cache):
     return px
 
 
+def _quote(market, symbol, cache):
+    """Cached realistic quote for a symbol (mid/bid/ask/stale)."""
+    key = "q:" + symbol
+    if key in cache:
+        return cache[key]
+    try:
+        q = bdata.live_quote(market, symbol)
+    except Exception:  # noqa: BLE001 - best effort
+        q = None
+    cache[key] = q
+    return q
+
+
+def _net_if_closed(market, pos, q, now_iso):
+    """What closing right now would actually pay, after spread, slippage,
+    fees and forex swap."""
+    if not q:
+        return None, None
+    fill = costs.exit_fill(market, pos["symbol"], pos["side"], q)
+    gross = pos["side"] * (fill - pos["entry"]) / pos["entry"] * pos["qty_usd"]
+    fees = pos["qty_usd"] * float(pos.get("fee") or 0.0) * 2
+    swap = 0.0
+    if market == "forex":
+        nights = costs.rollovers_crossed(pos["symbol"], pos["side"],
+                                         pos.get("opened", now_iso), now_iso)
+        swap = costs.forex_swap_usd(pos["symbol"], pos["side"],
+                                    pos["qty_usd"], pos["entry"], nights)
+    return round(gross - fees + swap, 2), round(fill, 8)
+
+
 def _genome_by_id(state, gid):
     for g in state.get("population", []):
         if g.get("id") == gid:
@@ -82,6 +113,7 @@ def market_summary(market, state, cache):
     total_wins = 0
     positions_out = []
     signals = state.get("signals", {})
+    now_iso = _iso(_now())
 
     for tf, acct in state.get("accounts", {}).items():
         closed = acct.get("closed", [])
@@ -90,18 +122,22 @@ def market_summary(market, state, cache):
         balance = float(acct.get("balance", START_BALANCE))
         unreal = 0.0
         for pos in acct.get("positions", []):
-            px = _price(market, pos.get("symbol"), cache)
+            q = _quote(market, pos.get("symbol"), cache)
+            px = q["mid"] if q else _price(market, pos.get("symbol"), cache)
             u = None
-            if px:
-                u = round(pos["side"] * (px - pos["entry"]) / pos["entry"]
-                          * pos["qty_usd"], 2)
+            fill = None
+            net, fill = _net_if_closed(market, pos, q, now_iso)
+            if net is not None:
+                u = net
                 unreal += u
             positions_out.append({
                 "market": market, "tf": tf, "symbol": pos.get("symbol"),
                 "side": pos.get("side"), "entry": pos.get("entry"),
                 "stop": pos.get("stop"), "target": pos.get("target"),
                 "qty_usd": pos.get("qty_usd"), "opened": pos.get("opened"),
-                "price": px, "unrealized": u, "tools": pos.get("tools", []),
+                "price": px, "exit_price": fill, "unrealized": u,
+                "tools": pos.get("tools", []),
+                "stale": bool(q.get("stale")) if q else True,
                 "hold_candles": pos.get("hold_candles"),
                 "max_hold": pos.get("max_hold"),
                 "fee": pos.get("fee"),
@@ -289,16 +325,24 @@ def _apply(line, cache, out):
         if not pos:
             out.append("❌ لا توجد صفقة مفتوحة على %s في %s" % (symbol, tf))
             return
-        px = _price(market, pos["symbol"], cache)
-        if not px:
-            out.append("❌ تعذر جلب السعر الحالي لـ %s، لم يتم الإغلاق" % symbol)
+        if not costs.market_open(market):
+            out.append("⏳ سوق %s مقفول الآن — مفيش تنفيذ على سعر قديم. الصفقة %s لسه مفتوحة، وأول ما السوق يفتح تقدر تغلقها بسعر حقيقي." % (
+                market, symbol))
             return
-        rec = engine._close(acct, pos, px, "manual", _iso(_now()))
+        q = _quote(market, pos["symbol"], cache)
+        if not q or q.get("stale"):
+            out.append("❌ السعر الحالي لـ %s مش متاح أو قديم — لم يتم الإغلاق (مش هنفّذ على سعر وهمي)" % symbol)
+            return
+        pos.setdefault("market", market)
+        rec = engine._close(acct, pos, q, "manual", _iso(_now()))
         _log(state, "close", "%s %s %s إغلاق يدوي بربح %.2f" % (
             market, tf, symbol, rec["pnl"]))
         save_state(market, state)
-        out.append("✅ تم إغلاق %s (%s %s) على %.6f — النتيجة: %.2f$" % (
-            symbol, market, tf, px, rec["pnl"]))
+        out.append("✅ تم إغلاق %s (%s %s) — سعر التنفيذ %.6f (mid %.6f) · إجمالي %.2f$ − عمولة %.2f$%s = **%.2f$**" % (
+            symbol, market, tf, rec["exit"], rec["exit_mid"], rec["gross"],
+            rec["fees"],
+            (" − سواب %.2f$" % abs(rec["swap"])) if rec.get("swap") else "",
+            rec["pnl"]))
         return
     if cmd == "extend":
         if len(parts) < 4:

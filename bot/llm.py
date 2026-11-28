@@ -82,11 +82,15 @@ def review(summary, headlines):
                      "X-GitHub-Api-Version": "2022-11-28"})
         try:
             with urllib.request.urlopen(req, timeout=60) as r:
+                status = r.status
                 raw = r.read().decode("utf-8", "replace")
         except urllib.error.HTTPError as he:
             body = he.read().decode("utf-8", "replace")[:300]
             raise RuntimeError("HTTP %s: %s" % (he.code, body))
-        data = json.loads(raw)
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            raise RuntimeError("http %s non-json body: %r" % (status, raw[:300]))
         choices = data.get("choices") or [{}]
         content = choices[0].get("message", {}).get("content") or ""
         m = re.search(r"\{.*\}", content, re.S)

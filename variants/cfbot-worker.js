@@ -151,6 +151,7 @@ export class Bot {
       const syms = CRYPTO_SYMBOLS; const qs = await quotes(syms);
       // 1) per-minute watch of own open positions
       const closed = watch(st, qs, now, nowIso); out.closed = closed.map(c => c.tf + ":" + c.symbol + ":" + c.reason);
+      for (const c of closed) { st.decisions.push({ ts: nowIso, kind: "exit", market, tf: c.tf, symbol: c.symbol, side: c.side, role: "champion", genome: (st.follows || {})[c.tf], reason: c.reason, pnl: c.pnl, fees: c.fees, qty_usd: c.qty_usd, entry: c.entry, exit: c.exit, why: "خروج بسبب " + c.reason + " — الصافي " + c.pnl + "$ (عمولة " + c.fees + "$)" }); }
       // 2) entries on fresh candles (bounded work per tick)
       let tasks = 0; const cache = {}; out.opened = [];
       const first = !st.meta.initialised;
@@ -176,10 +177,10 @@ export class Bot {
           const fill = entryFill(side, q);
           const pos = { id: g.id + "-" + nowIso.replace(/:/g, "").slice(0, 15), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * a, 8), target: rnd(fill + side * g.target_atr * a, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: FEE, market };
           acct.positions.push(pos); out.opened.push(tf + ":" + sym);
-          st.decisions.push({ ts: nowIso, kind: "entry", tf, symbol: sym, side, genome: g.id, score, agreeing }); st.decisions = st.decisions.slice(-100);
+          st.decisions.push({ ts: nowIso, kind: "entry", market, tf, symbol: sym, side, role: "champion", genome: g.id, gen: g.gen, score, entry_min: g.entry_min, agreeing, price_mid: rnd(q.mid, 8), entry_fill: pos.entry, qty_usd: qty, why: "إشارة " + (side === 1 ? "شراء" : "بيع") + " بقوة " + Math.abs(score) + " (حد الدخول " + g.entry_min + ") مع " + agreeing.length + " أدوات متفقة (" + agreeing.join(", ") + ")" }); st.decisions = st.decisions.slice(-200);
         }
       }
-      if (first) st.meta.initialised = true;
+      st.decisions = st.decisions.slice(-200); if (first) st.meta.initialised = true;
       st.meta.ticks++; st.meta.last_run = nowIso; out.ms = Date.now() - t0; out.tasks = tasks;
       // persist only on change (+ a heartbeat every 30 min) to stay far below write limits
       if (st.dirty || now - (st.meta.saved_at || 0) > 1800000) { delete st.dirty; st.meta.saved_at = now; await this.s.storage.put("st:" + market, st); }
@@ -197,7 +198,7 @@ export class Bot {
     if (u.pathname === "/last") return Response.json(await this.s.storage.get("last:" + market) || {});
     const st = await this.s.storage.get("st:" + market);
     if (!st) return Response.json({ missing: true }, { status: 404 });
-    return Response.json({ version: st.version, market, started: st.started, accounts: st.accounts, follows: st.follows, meta: { runs: st.meta.ticks, ticks: st.meta.ticks, errors: st.meta.errors, last_error: st.meta.last_error, last_run: st.meta.last_run }, decisions: st.decisions.slice(-30) });
+    return Response.json({ version: st.version, market, started: st.started, accounts: st.accounts, follows: st.follows, champions: st.follows, population: Object.values(st.genomes || {}), decisions_all: undefined, meta: { runs: st.meta.ticks, ticks: st.meta.ticks, errors: st.meta.errors, last_error: st.meta.last_error, last_run: st.meta.last_run }, decisions: st.decisions.slice(-120) });
   }
 }
 

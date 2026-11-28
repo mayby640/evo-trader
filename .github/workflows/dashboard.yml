@@ -35,6 +35,7 @@ jobs:
         run: |
           python3 scripts/ops.py build
           python3 scripts/compare.py build || true
+          python3 scripts/variant_dash.py || true
 
       - name: Commit dashboard data
         env:

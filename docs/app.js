@@ -164,7 +164,11 @@ function ts(iso) {
   return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}`;
 }
 
+let VAR = "";
+function dp(path) { return VAR ? path.replace("data/", "data/" + VAR + "/") : path; }
+function hp(key) { return "#" + (VAR ? VAR + (key === "overview" ? "" : "/" + key) : key); }
 async function getJSON(path) {
+  path = dp(path);
   const r = await fetch(path + "?t=" + Date.now(), {cache: "no-store"});
   if (!r.ok) throw new Error(path + " " + r.status);
   return r.json();
@@ -220,7 +224,7 @@ function marketCard(key, m, startBalance) {
     <div class="row"><span class="dim">صفقات مفتوحة</span><span>${m.open_positions}</span></div>
     <div class="row"><span class="dim">صفقات مغلقة</span><span>${m.trades} (${pct(m.winrate)} ربح)</span></div>
     <div class="row"><span class="dim">دورات التشغيل</span><span>${m.runs}</span></div>
-    <a class="btn go" href="#${key}">تفاصيل ${MARKET_AR[key]} ←</a>
+    <a class="btn go" href="${hp(key)}">تفاصيل ${MARKET_AR[key]} ←</a>
   </div>`;
 }
 
@@ -546,14 +550,31 @@ async function renderCompare() {
     الأرقام المحققة فقط. الفروق في الأيام الأولى ضجيج؛ لا معنى لها قبل مئات الصفقات المغلقة لكل نسخة.</div>${blocks}`;
 }
 
+const VNAMES = {"": "1 · الحالي", v2: "2 · الباتش فقط", v3: "3 · الباتش + إصلاحاتي", v4: "4 · Cloudflare"};
+function buildNav(view) {
+  const nav = document.querySelector("nav");
+  const base = VAR ? "#" + VAR : "";
+  const tabs = [["overview", "نظرة عامة", VAR ? base : "#overview"], ["crypto", "كريبتو", VAR ? base + "/crypto" : "#crypto"],
+                ["forex", "فوركس", VAR ? base + "/forex" : "#forex"], ["compare", "مقارنة النسخ", "#compare"]];
+  const vs = Object.keys(VNAMES).map(k => `<a href="${k ? "#" + k : "#overview"}" class="${k === VAR && view !== "compare" ? "active" : ""}" style="font-size:12px">${VNAMES[k]}</a>`).join("");
+  nav.innerHTML = tabs.map(t => `<a href="${t[2]}" data-tab="${t[0]}" class="${t[0] === view ? "active" : ""}">${t[1]}</a>`).join("")
+    + `<div style="margin-top:6px;display:flex;gap:6px;flex-wrap:wrap"><span class="dim" style="font-size:12px">النسخة:</span>${vs}</div>`;
+  const t = document.querySelector("header h1 .dim");
+  if (t) t.textContent = "evo-trader · paper trading · " + VNAMES[VAR];
+}
+
 async function route() {
-  const raw = (location.hash || "#overview").replace("#", "").split("?")[0];
+  let raw = (location.hash || "#overview").replace("#", "").split("?")[0];
+  const mm = raw.match(/^(v[234])(?:\/(.*))?$/);
+  VAR = mm ? mm[1] : "";
+  if (mm) raw = mm[2] || "overview";
   const view = (raw === "crypto" || raw === "forex" || raw === "compare") ? raw : "overview";
-  setActiveTab(view);
+  buildNav(view);
   try {
     if (view === "overview") await renderOverview();
     else if (view === "compare") await renderCompare();
     else await renderMarket(view);
+    if (VAR) document.querySelectorAll("button[onclick*=controlCmd]").forEach(b => b.remove());
   } catch (e) {
     const el = $("#view");
     if (el) el.innerHTML = '<div class="card err">تعذر تحميل البيانات — قد يكون أول تحديث لم يعمل بعد.</div>';

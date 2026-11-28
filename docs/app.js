@@ -176,16 +176,7 @@ function tfSection(market, tf, a) {
       <tr><th>الرمز</th><th>الإشارة</th><th>الثقة</th><th>القوة</th><th>السعر</th><th>الأدوات المتفقة</th></tr>
       ${sigRows}
     </table></div>
-    <h2 style="margin-top:16px;font-size:14px">الصفقات المفتوحة <span class="pill">Open</span></h2>
-    <div class="tablewrap"><table>
-      <tr><th>الرمز</th><th>الاتجاه</th><th>مبلغ الدخول</th><th>سعر الدخول</th><th>السعر الآن</th><th>الربح/الخسارة</th><th>%</th><th>المدة</th><th></th></tr>
-      ${posRows}
-    </table></div>
-    <div class="note" style="margin-top:10px">
-      <b>لو أغلقت الصفقة الآن وهي رابحة:</b> تُغلق بسعر السوق الحالي فوراً، ويُضاف الربح (أو الخسارة) إلى رصيد الإطار الوهمي،
-      ويتوقف وقف الخسارة والهدف الخاص بالبوت عن هذه الصفقة، ويتحرر مكانها لدخول جديد. والسجل يحتفظ بالصفقة كاملة.
-    </div>
-    <div class="muted" style="margin-top:10px">سجل هذا الإطار الكامل في قسم «سجل الصفقات» بالأسفل.</div>
+    <div class="muted" style="margin-top:10px">صفقات هذا الإطار المفتوحة (${positions.length}) تظهر في جدول السوق بالأعلى مع زر «إغلاق الآن»، وسجل هذا الإطار داخل سجل السوق الكامل تحته.</div>
   </div>`;
 }
 

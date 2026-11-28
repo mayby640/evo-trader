@@ -32,8 +32,11 @@ FOREX_SYMBOLS = [
 # market -> timeframes (each gets its own virtual account + champion),
 # higher-timeframe trend filter per TF, taker fee, direction constraint
 MARKET_CONF = {
+    # paper trading: shorts are allowed on crypto too (virtual money only -
+    # the engine never sends orders anywhere). Long-only left the bot idle in
+    # a market-wide downtrend, which is why it showed no trades at all.
     "crypto": {"tfs": ["5m", "15m", "1h", "4h", "1d"], "fee": 0.001,
-               "long_only": True},
+               "long_only": False},
     "forex": {"tfs": ["15m", "1h", "4h", "1d"], "fee": 0.0002,
               "long_only": False},
 }

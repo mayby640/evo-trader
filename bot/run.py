@@ -12,7 +12,7 @@ import datetime
 import json
 import os
 
-from . import costs, data, engine, evolution, genome as gm, llm, news, report as rep
+from . import costs, data, engine, evolution, genome as gm, health, llm, news, report as rep
 
 STATE_DIR = "state"
 REPORTS_DIR = "reports"
@@ -312,6 +312,12 @@ def cmd_daily(market):
         market, state, date_str, review["note_ar"], review["opinion_plan_ar"],
         _recent_events(state, now - datetime.timedelta(hours=24)),
         result["headlines"])
+    # automatic end-to-end self-check, appended to the daily report
+    try:
+        text += "\n".join(health.section(market, state, REPORTS_DIR,
+                                         state.get("decisions") or [])) + "\n"
+    except Exception as e:  # noqa: BLE001 - never let the health check break the report
+        text += "\n## فحص الصحة التلقائي\n\n> تعذّر تشغيل الفحص: %s\n" % e
     save_state(market, state)
     os.makedirs(REPORTS_DIR, exist_ok=True)
     os.makedirs(os.path.join(REPORTS_DIR, "archive"), exist_ok=True)

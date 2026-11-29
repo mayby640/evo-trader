@@ -358,6 +358,19 @@ export class Bot {
     if (Object.keys(ent).length) await this.s.storage.put(ent);
     const ids = Object.keys(sh); if (!old || old.length !== ids.length) await this.s.storage.put("shidx:" + market, ids);
   }
+  // read-only chat: the paired chat's free text is answered by the LLM from live state. It cannot change anything.
+  async tgAnswer(q, tg) {
+    const day = cairoDay(Date.now()); const used = (await this.s.storage.get("tgq:" + day)) || 0; if (used >= 100) return "وصلت للحد اليومي للأسئلة (100). كمّل بكرة أو اسأل في الشات الرئيسي.";
+    await this.s.storage.put("tgq:" + day, used + 1); const ctx = {};
+    for (const mk of ["crypto", "forex"]) { try { const st = await this.load(mk); const d = (await this.s.storage.get("dash:" + mk)) || {}; const sm = d.summary || {}; const n = st.news || {};
+      ctx[mk] = { equity: sm.equity, balance: sm.balance, unrealized: sm.unrealized, trades: sm.trades, wins: sm.wins, winrate: sm.winrate, open_positions: sm.open_positions, paused: sm.paused, risk_guard: sm.guard,
+        per_timeframe: Object.entries(st.accounts).map(([tf, a]) => ({ tf, balance: rnd(a.balance, 1), closed: (a.closed || []).length, wins: (a.closed || []).filter(t => t.pnl > 0).length, open: a.positions.map(p => p.symbol + (p.side === 1 ? " long" : " short") + " @" + p.entry_mid) })),
+        blocks: Object.entries(n.blocks || {}).filter(([, b]) => b.until > Date.now()).map(([k, b]) => k + ": " + (b.reason || "") + " (since " + b.ts + ")"), last_assessment: n.assess_last ? { ts: n.assess_last.ts, view: n.assess_last.view, provider: n.assess_last.provider } : null,
+        recent_headlines: (n.recent || []).slice(-10).map(h => h.t), recent_events: (st.change_log || []).slice(-6).map(c => c.ts + " " + c.type + " " + String(c.note || (c.events || []).join("; ")).slice(0, 120)), market_open: marketOpen(mk, Date.now()) }; } catch (e) { ctx[mk] = { error: "unavailable" }; } }
+    const hist = (tg.hist || []).slice(-4).map(h => "Q: " + h.q + "\nA: " + h.a).join("\n");
+    const prompt = "You are the read-only assistant of a PAPER trading bot (no real money, no real orders). Answer the owner's question in SHORT Egyptian Arabic (max ~6 lines) using ONLY the live state below. If the state does not contain the answer, say so plainly; never invent numbers, never promise profits or 'no losses'. You cannot change code, settings, positions or blocks from this chat: if asked to change something, say the change needs his explicit 'نفذ' in the main chat. Time now (UTC): " + iso(Date.now()) + ".\nSTATE: " + JSON.stringify(ctx).slice(0, 9000) + (hist ? "\nRECENT CHAT:\n" + hist : "") + "\nQUESTION: " + q;
+    let ans; try { const r = await llmChat(this.env, prompt, 1200); ans = String(r.text).trim().slice(0, 1500); } catch (e) { ans = "مقدرتش أوصل للنموذج دلوقتي، جرب كمان شوية."; }
+    tg.hist = (tg.hist || []).concat([{ q: q.slice(0, 200), a: ans.slice(0, 300) }]).slice(-4); await this.s.storage.put("tg", tg); return ans; }
   async tgNotify(st, market, out) { const tg = await this.s.storage.get("tg"); if (!tg || !tg.chat_id || !this.env.TELEGRAM_BOT_TOKEN) return;
     st.meta.tg_since = st.meta.tg_since || tg.since || iso(Date.now()); const al = buildAlerts(st, market, st.meta.tg_since); const evs = al.events.filter(e => e.severity === "alert" || TG_KINDS.has(e.kind)); if (!al.events.length) return;
     const lastTs = al.events[al.events.length - 1].ts; if (evs.length) { const txt = evs.slice(0, 8).map(tgFormat).join("\n\n") + (evs.length > 8 ? "\n+" + (evs.length - 8) + " أحداث أخرى" : ""); const ok = await tgSend(this.env, tg.chat_id, txt); if (!ok) { out.tg = "send-failed"; return; } out.tg = "sent:" + evs.length; }
@@ -542,6 +555,7 @@ export class Bot {
     if (u.pathname === "/tg" && req.method === "POST") { const up = await req.json().catch(() => null); const m = up && up.message; if (!m || !m.chat || typeof m.text !== "string") return Response.json({ ok: true }); const tg = (await this.s.storage.get("tg")) || {}; const mm = m.text.match(/^\/start(?:@\w+)?\s+(\S+)/);
       if (mm && !tg.chat_id && this.env.TG_PAIR && mm[1] === this.env.TG_PAIR) { await this.s.storage.put("tg", { chat_id: m.chat.id, paired_at: iso(Date.now()), since: iso(Date.now()) }); await tgSend(this.env, m.chat.id, "✅ تم الربط. هتوصلك هنا إشعارات: حظر/رفع، إغلاق قسري، حارس المخاطر، ترقية بطل، إيقاف/استئناف. كله ورقي."); }
       else if (m.chat.id === tg.chat_id && /^\/status/.test(m.text)) { await tgSend(this.env, m.chat.id, "الوركر شغال (ورقي). آخر فحص: " + iso(Date.now())); }
+      else if (tg.chat_id && m.chat.id === tg.chat_id && m.text && !m.text.startsWith("/")) { await tgSend(this.env, m.chat.id, await this.tgAnswer(m.text.slice(0, 600), tg)); }
       return Response.json({ ok: true }); }
     if (u.pathname === "/selfdev") return Response.json(await this.selfdevProposal());
     if (u.pathname === "/alerts") { const st = await this.load(market); return Response.json(buildAlerts(st, market, u.searchParams.get("since") || "")); }

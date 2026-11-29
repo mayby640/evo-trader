@@ -86,4 +86,9 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   sent.length=0; const stc=store2.get("st:crypto"); stc.change_log.push({ts:new Date(Date.now()+1000).toISOString(),type:"llm_block",note:"DOTUSDT: تقلب"},{ts:new Date(Date.now()+1500).toISOString(),type:"evolution",events:["ترقية g-1 إلى البطل على 1h بدل g-0"]}); store2.set("st:crypto",stc);
   let rr=await t.tick("crypto"); assert.equal(sent.length,1); assert(sent[0].body.text.includes("DOTUSDT")&&sent[0].body.text.includes("ورقي")&&sent[0].body.text.includes("ترقية")); assert(!JSON.stringify(store2.get("st:crypto")).includes("TESTTOKEN"));
   rr=await t.tick("crypto"); assert.equal(sent.length,1); // no repeat
+  // free text from the paired chat is answered read-only by the LLM; strangers are ignored; slash-commands never reach it
+  sent.length=0; const seenP=[]; t.env.AI=undefined; const rf2=globalThis.fetch; globalThis.fetch=async(u,o)=>{ if(String(u).startsWith("https://api.telegram.org/")){ sent.push({body:JSON.parse(o.body)}); return new Response("{}",{status:200}); } if(String(u).includes("generativelanguage")){ seenP.push(JSON.parse(o.body).messages[0].content); return new Response(JSON.stringify({choices:[{message:{content:"الوضع هادي"}}]}),{status:200}); } return rf2(u,o); }; t.env.GEMINI_API_KEY="g";
+  await hook("قولي اخر الاخبار",555); assert.equal(sent.length,0); assert.equal(seenP.length,0);
+  await hook("قولي اخر الاخبار"); assert.equal(sent.length,1); assert.equal(sent[0].body.text,"الوضع هادي"); assert(seenP[0].includes("STATE:")&&seenP[0].includes("PAPER")&&seenP[0].includes("QUESTION: قولي اخر الاخبار"));
+  await hook("/random"); assert.equal(seenP.length,1); globalThis.fetch=rf2;
   console.log("TELEGRAM OK"); globalThis.fetch=rf; }

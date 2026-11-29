@@ -53,6 +53,16 @@ let bad=await b.fetch(new Request("https://do/control?market=crypto&action=close
   reset(); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"هادئ"}'); r=await b.tick("crypto"); assert(seenPrompt.includes("ACCOUNTS")&&seenPrompt.includes("BTC ")&&seenPrompt.includes("CURRENT BLOCKS: BTCUSDT")&&seenPrompt.includes("market OPEN")); assert.equal(store.get("st:crypto").news.assess_last.view,"هادئ");
   // lift decided by LLM
   reset(); ask('{"symbols":[{"s":"BTC","action":"lift","risk":"low","reason_ar":"الوضع هدي"}],"market":{"action":"hold"},"view_ar":"x"}'); r=await b.tick("crypto"); st=store.get("st:crypto"); assert(!newsBlocked(st,"BTCUSDT",Date.now())); assert(st.change_log.some(c=>c.type==="llm_unblock"));
+  // 72h cap: warning at 66h (once), forced review at 72h (hold restarts the clock, never auto-lifts), LLM down => notice, block stays
+  { const notes=[]; b.tgNote=async(t)=>{ notes.push(t); return true; }; const old=(h)=>new Date(Date.now()-h*3600000).toISOString(); notes.length=0;
+    st=store.get("st:crypto"); st.news.blocks.BTCUSDT={until:Date.now()+365*86400000,reason:"x",title:"t",ts:old(67),src:"assess"}; store.set("st:crypto",st); reset(); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto");
+    assert(notes.some(z=>String(z).includes("⏳")&&String(z).includes("BTCUSDT")),"66h warning"); reset(); await b.tick("crypto"); assert.equal(notes.filter(z=>String(z).includes("⏳")).length,1,"warn once"); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
+    st=store.get("st:crypto"); st.news.blocks.BTCUSDT.ts=old(73); st.news.assess_ok_at=0; store.set("st:crypto",st); reset(); ask("THROW"); notes.length=0; await b.tick("crypto");
+    assert(notes.some(z=>String(z).includes("⚠️")),"unavailable notice"); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()),"no auto-lift when LLM is down");
+    reset(); ask('{"symbols":[{"s":"BTC","action":"hold","risk":"medium","reason_ar":"لسه تذبذب عالي"}],"market":{"action":"hold"},"view_ar":"x"}'); notes.length=0; await b.tick("crypto");
+    assert(seenPrompt.includes("REVIEW REQUIRED")); st=store.get("st:crypto"); assert(newsBlocked(st,"BTCUSDT",Date.now())); assert(st.news.blocks.BTCUSDT.reviewed_at&&st.news.blocks.BTCUSDT.review_reason.includes("تذبذب")); assert(notes.some(z=>String(z).includes("🔁")));
+    reset(); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto"); assert(!seenPrompt.includes("REVIEW REQUIRED"),"clock restarted after hold review");
+    st=store.get("st:crypto"); st.news.blocks.BTCUSDT={until:Date.now()+365*86400000,reason:"x",title:"t",ts:old(1),src:"assess"}; store.set("st:crypto",st); }
   // block without close: position kept; block with close but not high: kept; high+close: closed at market
   const nOpen=()=>Object.values(store.get("st:crypto").accounts).flatMap(a=>a.positions).filter(p=>p.symbol==="BTCUSDT").length;
   st=store.get("st:crypto"); st.accounts["15m"].positions.push({id:"t-btc2",symbol:"BTCUSDT",side:1,entry:60000,entry_mid:60000,qty_usd:100,stop:1,target:999999,opened:new Date().toISOString(),trail:false,best:60000,max_hold:999,market:"crypto",tools:[]}); store.set("st:crypto",st); const had=nOpen();

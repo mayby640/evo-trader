@@ -7,13 +7,15 @@
   },
   "tests": {
    "ok": true,
-   "tail": " على 15m\",\"ولّد e-tp8osa15m1 (roc.period,target_atr) بدل l-tp8l1m-0 على 15m\",\"ولّد e-tp8osa15m2 (news.threshold) بدل x1\nEVO TESTS OK\nGUARD UNIT OK\nGUARD INTEGRATION OK\nNEWS UNIT OK\nnews tick {\"fresh\":2,\"cand\":1,\"ai\":\"ok:mock\"} [ 'BTCUSDT' ] undefined\nNEWS INTEGRATION OK\nLLM CHAIN OK\nPLUGIN TESTS OK\n"
+   "tail": " one variant\nok synthetic signal trades (n=134) and every baseline has a p-value\nok p-value uses (count+1)/(runs+1): never 0 [0.8889,0.6667,0.5556]\nok baselines:false skips every baseline run, strategy stats unchanged\nok skipWeak skips baselines only for genomes that cannot pass (n=134, mean=0.027)\n"
   },
   "edge": {
    "ok": false,
-   "out": "{\"plugin\":\"vol_break\",\"symbols\":6,\"holdout_trades\":28,\"plugin_mean\":-0.00031,\"plugin_t\":-0.05,\"best_builtin_by_train\":\"obv\",\"builtin_holdout_mean\":-0.00139,\"builtin_holdout_trades\":266,\"positive_symbols\":4,\"pass\":false}\n"
+   "out": "{\"plugin\":\"vol_break\",\"symbols\":6,\"holdout_trades\":34,\"plugin_mean\":0.0001,\"plugin_t\":0.02,\"best_builtin_by_train\":\"obv\",\"builtin_holdout_mean\":-0.00178,\"builtin_holdout_trades\":297,\"positive_symbols\":3,\"pass\":false}\n",
+   "waived_in_dry_run": false
   }
  },
+ "dry_run": false,
  "proposal": {
   "name": "vol_break",
   "provider": "groq",

@@ -467,7 +467,7 @@ async function renderMarket(market) {
       <div style="margin-top:8px">
         <button class="btn ${m.paused ? "go" : "warn"}" onclick="controlCmd('/${m.paused ? "resume" : "pause"} ${market}', this)">${m.paused ? "▶ تشغيل الكل" : "⏸ إيقاف الكل"}</button>
         <span class="dim" style="font-size:12px">حارس المخاطر: خسارة يومية ${m.limits ? m.limits.daily_loss_pct : 3}% · ${m.limits ? m.limits.consec_losses : 4} خسائر متتالية (إيقاف ${m.limits ? m.limits.cooldown_h : 6} ساعات) · هبوط ${m.limits ? m.limits.drawdown_pct : 10}% من القمة (يدوي)${m.guard && m.guard.length ? " · مفعّل: " + esc(m.guard.join(", ")) : ""}</span>
-        <div class="dim" style="font-size:12px;margin-top:4px">حارس الأخبار: ${m.news ? (m.news.blocks.length ? m.news.blocks.map(b => esc(b.symbol) + " (" + esc(b.reason) + " حتى " + ts(b.until) + ")").join(" · ") : "لا حظر حالياً") + " · عناوين جديدة آخر فحص " + m.news.fetched : "لم يعمل بعد"}</div>
+        <div class="dim" style="font-size:12px;margin-top:4px">حارس الأخبار: ${m.news ? (m.news.blocks.length ? m.news.blocks.map(b => esc(b.symbol) + " (" + esc(b.reason) + " · محظور من " + ts(b.since) + " · ينتظر قرار الـLLM لرفعه)").join(" · ") : "لا حظر حالياً") + " · عناوين جديدة آخر فحص " + m.news.fetched : "لم يعمل بعد"}</div>
       </div>
     </div>
     <div class="card"><h2>منحنى الرصيد <span class="pill">Equity</span></h2>

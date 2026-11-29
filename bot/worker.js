@@ -500,6 +500,11 @@ export class Bot {
     const ok = await tgSend(this.env, tg.chat_id, "💡 اقتراح: " + String(textAr).slice(0, 600) + "\n(مجرد اقتراح، مفيش حاجة هتتغير إلا لما تقول: نفذ)"); if (!ok) return false;
     await this.memAdd("bot", "[اقتراح] " + String(textAr).slice(0, 400));
     sg.n++; sg.last = now; sg.sent[key] = now; for (const k of Object.keys(sg.sent)) if (now - sg.sent[k] > 48 * 3600000) delete sg.sent[k]; await this.s.storage.put("sugg", sg); return true; }
+  async posMonitor(st, market, qs, now, nowIso, out) { // paper positions only: Telegram alert when an open position's price moves +-2% from entry (once per level per position). Disable: st.meta.pos_alert = false
+    if (st.meta.pos_alert === false) return; const tg = await this.s.storage.get("tg"); if (!tg || !tg.chat_id || !this.env.TELEGRAM_BOT_TOKEN) return; const msgs = [];
+    for (const [tf, acct] of Object.entries(st.accounts || {})) for (const p of (acct.positions || [])) { const q = qs[p.symbol]; if (!q || q.stale || !p.entry) continue; const mv = (q.mid / p.entry - 1) * 100; const lvl = Math.trunc(mv / 2); const last = p.alert_lvl || 0; if (lvl !== last && lvl !== 0 && Math.abs(lvl) > Math.abs(last)) { p.alert_lvl = lvl; const pnl = p.side * mv; msgs.push((pnl >= 0 ? "📈 " : "📉 ") + p.symbol.replace("USDT", "").replace("=X", "") + " (" + tf + ", " + (p.side > 0 ? "شراء" : "بيع") + ") السعر اتحرك " + (mv > 0 ? "+" : "") + mv.toFixed(2) + "% من الدخول، الصفقة " + (pnl >= 0 ? "+" : "") + pnl.toFixed(2) + "% (ورقي)"); st.dirty = true; } else if (lvl === 0 && last !== 0) { p.alert_lvl = 0; st.dirty = true; } }
+    if (msgs.length) { await tgSend(this.env, tg.chat_id, (market === "forex" ? "فوركس" : "كريبتو") + ": " + msgs.slice(0, 8).join("\n") + (msgs.length > 8 ? "\n+" + (msgs.length - 8) + " كمان" : "")); out.pos_alerts = msgs.length; }
+  }
   async tgNotify(st, market, out) { const tg = await this.s.storage.get("tg"); if (!tg || !tg.chat_id || !this.env.TELEGRAM_BOT_TOKEN) return;
     st.meta.tg_since = st.meta.tg_since || tg.since || iso(Date.now()); const al = buildAlerts(st, market, st.meta.tg_since); const evs = al.events.filter(e => e.severity === "alert" || TG_KINDS.has(e.kind)); if (!al.events.length) return;
     const lastTs = al.events[al.events.length - 1].ts; if (evs.length) { const txt = evs.slice(0, 8).map(tgFormat).join("\n\n") + (evs.length > 8 ? "\n+" + (evs.length - 8) + " أحداث أخرى" : ""); const ok = await tgSend(this.env, tg.chat_id, txt); if (!ok) { out.tg = "send-failed"; return; } out.tg = "sent:" + evs.length; await this.memAdd("bot", "[إشعار] " + txt.slice(0, 450)); }
@@ -760,6 +765,7 @@ export class Bot {
         this.evo = (st.change_log || []).slice(-30); this.llm = (st.meta || {}).llm_note || null; this.nextEvo = ((st.meta || {}).evo_at || 0) + EVOLVE_MS;
         this.champs = st.follows || {}; this.promos = st.promotions || []; await this.s.storage.put("shdash:" + market, this.buildShDash(sh, qs, now, nowIso, market)); await this.saveSh(sh, market); { const m2 = {}; for (const s2 of Object.values(sh)) if (s2.lc) m2[s2.id] = s2.lc; const str = JSON.stringify(m2); if (str !== lcStr0) await this.s.storage.put("shlc:" + market, m2); }
       } catch (e) { out.sh_err = String(e).slice(0, 160); }
+      try { await this.posMonitor(st, market, qs, now, nowIso, out); } catch (e) { out.pos_mon_err = String(e).slice(0, 80); }
       try { await this.tgNotify(st, market, out); } catch (e) { out.tg = "err"; }
       { st.plugin_off = st.plugin_off || []; for (const n of PLUGIN_OFF) if (!st.plugin_off.includes(n)) { st.plugin_off.push(n); st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "plugin_off", note: n + ": أخطاء تشغيل >= " + PLUGIN_MAX_ERR }]).slice(-100); st.dirty = true; out.plugin_off = (out.plugin_off || []).concat([n]); } }
       st.decisions = st.decisions.slice(-200); if (first && open) st.meta.initialised = true;

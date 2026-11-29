@@ -1,0 +1,12 @@
+import {Bot} from "./worker.mjs"; import assert from "assert";
+const sent=[]; const rf=globalThis.fetch; globalThis.fetch=async(u,o)=>{ sent.push(JSON.parse(o.body)); return new Response("{}",{status:200}); };
+const fake={s:{storage:{get:async()=>({chat_id:1})}},env:{TELEGRAM_BOT_TOKEN:"x"}};
+const st={meta:{},accounts:{"1h":{positions:[{symbol:"BTCUSDT",side:1,entry:100},{symbol:"ETHUSDT",side:-1,entry:100}]}}};
+const run=async(b,e)=>{ sent.length=0; await Bot.prototype.posMonitor.call(fake,st,"crypto",{BTCUSDT:{mid:b},ETHUSDT:{mid:e}},1,"t",{}); return sent.length; };
+assert.equal(await run(101,99),0,"under 2%");
+assert.equal(await run(102.5,97),1,"BTC +2.5% (one msg for both? ETH -3% too)"); assert(/BTC/.test(sent[0].text)&&/ETH/.test(sent[0].text));
+assert.equal(await run(102.9,97),0,"no repeat at same level");
+assert.equal(await run(104.2,97),1,"next level alerts");
+assert.equal(await run(100.5,100),0,"back near entry resets"); assert.equal(st.accounts["1h"].positions[0].alert_lvl,0);
+assert.equal(await run(102.5,100),1,"re-alert after reset");
+st.meta.pos_alert=false; assert.equal(await run(110,100),0,"disabled"); globalThis.fetch=rf; console.log("posmon ok");

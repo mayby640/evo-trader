@@ -360,13 +360,15 @@ export class Bot {
   }
   // LLM market assessor: every cycle the LLM sees one compact summary (prices, indicators per timeframe, volatility, headlines, own accounts/positions, market state) and decides per symbol block / lift / hold.
   // No successful LLM answer = no new decision (existing blocks stay). A forced close needs risk "high" AND close=true. The fixed risk guard is a separate layer.
-  async assess(st, market, qs, now, nowIso, out, open) {
+  async assess(st, market, qs, now, nowIso, out, open, kfn) {
     const nw = st.news; if (now - (nw.assess_at || 0) < ASSESS_EVERY_MS - 20000) return;
     const hasBlocks = Object.values(nw.blocks).some(b => b.until > now); if (!open && !hasBlocks) { out.news.assess = "skip:market-closed"; return; }
     const day = cairoDay(now); if (nw.ai_day !== day) { nw.ai_day = day; nw.ai_calls = 0; }
     if (nw.ai_calls >= NEWS_AI_DAILY_CAP) { out.news.assess = "daily-cap"; return; }
     nw.assess_at = now; nw.ai_calls++; st.dirty = true;
     const syms = market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS; const KC = (this.kc && this.kc[market]) || {}; const blind = []; const lines = [];
+    // fill missing candles (1h first, then 1d), bounded so the invocation stays under the free subrequest limit; each bar is cached until it closes
+    if (kfn) { let n = 0; for (const tf of ["1h", "1d"]) for (const sym of syms) { if (n >= 12) break; const e = KC[sym + tf]; if (e && e.cur === Math.floor(now / TF_MS[tf])) continue; try { n++; await kfn(sym, tf); } catch (e2) {} } out.news.assess_fetched = n; }
     const sh = s2 => s2.replace("USDT", "").replace("=X", "");
     for (const sym of syms) { const q = qs[sym]; const parts = []; for (const tf of ["15m", "1h", "4h", "1d"]) { const e = KC[sym + tf]; const kl = e && e.kl; if (!kl || kl.length < 55) continue; const c = kl.map(k => k.c); const f = last(ema(c, 20)), sl = last(ema(c, 50)); const a = last(atr(kl.map(k => k.h), kl.map(k => k.l), c, 14)); const n = c.length; parts.push(tf + ":" + rnd((c[n - 1] / c[n - 2] - 1) * 100, 2) + "% " + (f > sl ? "up" : "down") + " atr" + rnd((a || 0) / c[n - 1] * 100, 2) + "%"); }
       if (!q || q.stale) blind.push(sh(sym) + ":no-fresh-quote"); else if (!parts.length) blind.push(sh(sym) + ":no-candles-yet");
@@ -375,15 +377,15 @@ export class Bot {
     const accts = Object.entries(st.accounts).map(([tf, a]) => { const c = a.closed || []; const w = c.filter(t => t.pnl > 0).length; return tf + ": bal " + rnd(a.balance, 1) + " trades " + c.length + " wins " + w + " last5 " + c.slice(-5).map(t => t.pnl > 0 ? "W" : "L").join("") + (a.paused ? " PAUSED" : "") + (a.guard ? " GUARD:" + a.guard.reason : ""); });
     const heads = (nw.recent || []).slice(-15).map((h, i) => (i + 1) + ". " + h.t);
     const bl = Object.entries(nw.blocks).filter(([, b]) => b.until > now).map(([k, b]) => k + " blocked since " + b.ts + " (" + (b.src || "news") + "): " + (b.reason || "")).join("; ") || "none";
-    const prompt = "ASSESS. You are the risk assessor of a PAPER trading bot (market: " + market + "; now " + nowIso + " UTC; " + (open ? "market OPEN" : "market CLOSED") + "). Every 10 minutes you decide, per symbol, whether NEW entries should be blocked, lifted or left as is, using ALL the data below. Be conservative with blocks, but lift when the picture is calm or improved. The bot cannot see order books, funding, on-chain data, social media or an economic calendar, only what is below.\nSYMBOLS (price | last candle change, trend of EMA20 vs EMA50, ATR% per timeframe | our open positions):\n" + lines.join("\n") + "\nACCOUNTS:\n" + accts.join("\n") + "\nRECENT HEADLINES (last 3h, " + (NEWS_FEEDS[market] || []).length + " RSS feeds):\n" + (heads.join("\n") || "none") + "\nCURRENT BLOCKS: " + bl + "\nReply JSON only: {\"symbols\":[{\"s\":\"BTC\",\"action\":\"block|lift|hold\",\"risk\":\"high|medium|low\",\"close\":false,\"reason_ar\":\"short Arabic reason\"}],\"market\":{\"action\":\"block|lift|hold\",\"reason_ar\":\"\"},\"view_ar\":\"1-2 sentences Arabic overview\"}. List only symbols where action is block or lift. close=true ONLY for clear immediate high risk (hack, depeg, exchange failure, emergency policy shock) on a symbol with an open position; otherwise false.";
+    const prompt = "ASSESS. You are the risk assessor of a PAPER trading bot (market: " + market + "; now " + nowIso + " UTC; " + (open ? "market OPEN" : "market CLOSED") + "). Every 10 minutes you decide, per symbol, whether NEW entries should be blocked, lifted or left as is, using ALL the data below. Be conservative with blocks: a wide spread alone is NORMAL for small coins and is not a reason to block; block only for real danger (sharp moves, volatility spikes, bad headlines, broken trend with open losses). Lift when the picture is calm or improved. The bot cannot see order books, funding, on-chain data, social media or an economic calendar, only what is below.\nSYMBOLS (price | last candle change, trend of EMA20 vs EMA50, ATR% per timeframe | our open positions):\n" + lines.join("\n") + "\nACCOUNTS:\n" + accts.join("\n") + "\nRECENT HEADLINES (last 3h, " + (NEWS_FEEDS[market] || []).length + " RSS feeds):\n" + (heads.join("\n") || "none") + "\nCURRENT BLOCKS: " + bl + "\nReply JSON only: {\"symbols\":[{\"s\":\"BTC\",\"action\":\"block|lift|hold\",\"risk\":\"high|medium|low\",\"close\":false,\"reason_ar\":\"short Arabic reason\"}],\"market\":{\"action\":\"block|lift|hold\",\"reason_ar\":\"\"},\"view_ar\":\"1-2 sentences Arabic overview\"}. List only symbols where action is block or lift. close=true ONLY for clear immediate high risk (hack, depeg, exchange failure, emergency policy shock) on a symbol with an open position; otherwise false.";
     nw.stats = nw.stats || {}; const sd = nw.stats[day] = nw.stats[day] || {}; for (const dk of Object.keys(nw.stats)) if (dk < day && Object.keys(nw.stats).length > 3) delete nw.stats[dk]; const envx = Object.assign({}, this.env || {});
     envx.__stat = (name, status, hd) => { const x = sd[name] = sd[name] || { ok: 0, err: 0, r429: 0 }; if (status >= 200 && status < 300) x.ok++; else { x.err++; if (status === 429) x.r429++; } if (hd) { const rl = {}; hd.forEach((v, k) => { if (/ratelimit/i.test(k)) rl[k.slice(0, 40)] = String(v).slice(0, 20); }); if (Object.keys(rl).length) x.rl = rl; } };
     let r; try { r = await (this.llmFn || llmChat)(this.llmFn ? this.env : envx, prompt, 1800); } catch (e) { out.news.assess = "err:" + String(e).slice(0, 100); nw.assess_last = { ts: nowIso, ok: false, err: String(e).slice(0, 100), blind }; return; }
     const d = parseAssess(r.text, market); nw.ai_last = { ts: nowIso, provider: r.provider }; out.news.assess = "ok:" + r.provider;
     nw.assess_last = { ts: nowIso, ok: !!d, provider: r.provider, view: d ? d.view : "", blind, seen: syms.length - blind.length };
     if (!d) { out.news.assess = "unparseable"; return; }
-    const act = [];
-    const items = d.symbols.map(x => ({ sym: x.sym, action: x.action, risk: x.risk, close: x.close, reason: x.reason })); if (d.market.action !== "hold") items.push({ sym: "ALL", action: d.market.action, risk: "medium", close: false, reason: d.market.reason });
+    const act = []; const thin = (syms.length - blind.length) < syms.length / 2; if (thin) out.news.assess = "ok:" + r.provider + ":thin-data(no new blocks)";
+    const items = d.symbols.filter(x => !(thin && x.action === "block")).map(x => ({ sym: x.sym, action: x.action, risk: x.risk, close: x.close, reason: x.reason })); if (d.market.action !== "hold" && !(thin && d.market.action === "block")) items.push({ sym: "ALL", action: d.market.action, risk: "medium", close: false, reason: d.market.reason });
     for (const it of items) { const bk = nw.blocks[it.sym]; const active = bk && bk.until > now;
       if (it.action === "block" && !active) { nw.blocks[it.sym] = { until: now + NEWS_BLOCK_MS, reason: it.reason, title: "تقييم LLM", ts: nowIso, src: "assess" }; let closedN = 0;
         if (it.close && it.risk === "high" && it.sym !== "ALL" && open) for (const [tf, acct] of Object.entries(st.accounts)) for (const pos of [...acct.positions]) { if (pos.symbol !== it.sym) continue; const q = qs[it.sym]; if (!q || q.stale) continue; const rec = closePos(acct, pos, q, "llm-risk", nowIso); closedN++; st.decisions.push({ ts: nowIso, kind: "exit", market, tf, symbol: it.sym, side: rec.side, role: "champion", reason: "llm-risk", pnl: rec.pnl, why: "إغلاق بقرار تقييم LLM: " + it.reason }); }
@@ -391,7 +393,7 @@ export class Bot {
       else if (it.action === "lift" && active) { delete nw.blocks[it.sym]; st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "llm_unblock", note: it.sym + ": " + it.reason }]).slice(-100); act.push("lift:" + it.sym); nw.log = (nw.log || []).concat([{ ts: nowIso, market, symbols: [it.sym], reason: it.reason, lifted: true, src: "assess" }]).slice(-30); } }
     if (act.length) { out.news_assess = act; st.dirty = true; }
   }
-  async newsGuard(st, market, qs, now, nowIso, out, open) {
+  async newsGuard(st, market, qs, now, nowIso, out, open, kfn) {
     st.news = st.news || { seen: {}, blocks: {}, log: [], ai_day: "", ai_calls: 0, last: 0 };
     const nw = st.news; for (const [k, b] of Object.entries(nw.blocks)) if (b.until < now - 3600000) delete nw.blocks[k];
     if (now - nw.last < NEWS_EVERY_MS) return; nw.last = now; st.dirty = true;
@@ -401,7 +403,7 @@ export class Bot {
     nw.recent = (nw.recent || []).filter(x => now - x.ts < NEWS_MAX_AGE_MS).slice(-25);
     nw.fetched = fresh.length; const cand = fresh.filter(it => RISK_RE.test(it.title)).slice(0, 12); out.news = { fresh: fresh.length, cand: cand.length };
     const day = cairoDay(now); if (nw.ai_day !== day) { nw.ai_day = day; nw.ai_calls = 0; }
-    if (!this.noAssess) { try { await this.assess(st, market, qs, now, nowIso, out, open); } catch (e) { out.news.assess = "err:" + String(e).slice(0, 100); } }
+    if (!this.noAssess) { try { await this.assess(st, market, qs, now, nowIso, out, open, kfn); } catch (e) { out.news.assess = "err:" + String(e).slice(0, 100); } }
     if (!cand.length) return;
     if (nw.ai_calls >= NEWS_AI_DAILY_CAP) { out.news.ai = "daily-cap"; return; }
     nw.ai_calls++;
@@ -431,7 +433,7 @@ export class Bot {
       // 1) per-minute watch of own open positions
       const closed = open ? watch(st, qs, now, nowIso) : []; out.closed = closed.map(c => c.tf + ":" + c.symbol + ":" + c.reason);
       for (const c of closed) { st.decisions.push({ ts: nowIso, kind: "exit", market, tf: c.tf, symbol: c.symbol, side: c.side, role: "champion", genome: (st.follows || {})[c.tf], reason: c.reason, pnl: c.pnl, fees: c.fees, qty_usd: c.qty_usd, entry: c.entry, exit: c.exit, why: "خروج بسبب " + c.reason + " — الصافي " + c.pnl + "$ (عمولة " + c.fees + "$)" }); }
-      try { await this.newsGuard(st, market, qs, now, nowIso, out, open); } catch (e) { out.news_err = String(e).slice(0, 120); }
+      try { await this.newsGuard(st, market, qs, now, nowIso, out, open, kfn); } catch (e) { out.news_err = String(e).slice(0, 120); }
       // 2) entries on fresh candles (bounded work per tick)
       let tasks = 0; const cache = {}; out.opened = [];
       const first = !st.meta.initialised;

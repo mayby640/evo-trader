@@ -106,13 +106,13 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
 { const sent=[]; const rf=globalThis.fetch; globalThis.fetch=async(u,o)=>{ if(String(u).includes("sendChatAction")) return new Response("{}",{status:200}); if(String(u).startsWith("https://api.telegram.org/")){ sent.push({u:String(u),body:JSON.parse(o.body)}); return new Response("{}",{status:200}); } return rf(u,o); };
   const store2=new Map(); const cl=v=>JSON.parse(JSON.stringify(v)); const s2={storage:{get:async k=>store2.has(k)?cl(store2.get(k)):undefined,put:async(k,v)=>{ if(typeof k==="object"&&v===undefined){for(const [x,y] of Object.entries(k))store2.set(x,cl(y));} else store2.set(k,cl(v)); },delete:async k=>store2.delete(k)}};
   const env2={TELEGRAM_BOT_TOKEN:"123:TESTTOKEN",TG_PAIR:"pair123",GROQ_API_KEY:"k"}; const t=new Bot(s2,env2); t.noAssess=true; await t.tick("crypto");
-  const hook=(text,chat=777)=>t.fetch(new Request("https://do/tg?market=crypto",{method:"POST",body:JSON.stringify({message:{chat:{id:chat},text}})}));
-  const hookRaw=(o)=>t.fetch(new Request("https://do/tg?market=crypto",{method:"POST",body:JSON.stringify(o)})); const CHAT=777;
+  const hook=(text,chat=777)=>t.fetch(new Request("https://do/tg?market=crypto",{method:"POST",body:JSON.stringify({message:{chat:{id:chat,type:"private"},text}})}));
+  const pid=()=>String(store2.get("tg").pending.id).padStart(4,"0").slice(-4).toLowerCase(); const hookRaw=(o)=>t.fetch(new Request("https://do/tg?market=crypto",{method:"POST",body:JSON.stringify(o)})); const CHAT=777;
   await hook("/start wrong"); assert.equal(sent.length,0); assert(!store2.get("tg"));
   await hook("/start pair123"); assert.equal(store2.get("tg").chat_id,777); assert.equal(sent.length,1); assert(sent[0].u.includes("123:TESTTOKEN")); assert.equal(sent[0].body.chat_id,777);
   await hook("/start pair123",999); assert.equal(store2.get("tg").chat_id,777); // second pairing refused
   sent.length=0; const stc=store2.get("st:crypto"); stc.change_log.push({ts:new Date(Date.now()+1000).toISOString(),type:"llm_block",note:"DOTUSDT: تقلب"},{ts:new Date(Date.now()+1500).toISOString(),type:"evolution",events:["ترقية g-1 إلى البطل على 1h بدل g-0"]}); store2.set("st:crypto",stc);
-  let rr=await t.tick("crypto"); assert.equal(sent.length,1); assert(sent[0].body.text.includes("DOTUSDT")&&sent[0].body.text.includes("ورقي")&&sent[0].body.text.includes("ترقية")); assert(!JSON.stringify(store2.get("st:crypto")).includes("TESTTOKEN"));
+  let rr=await t.tick("crypto"); for(let i=sent.length-1;i>=0;i--) if(sent[i].body.text.includes("السعر اتحرك")) sent.splice(i,1); assert.equal(sent.length,1); assert(sent[0].body.text.includes("DOTUSDT")&&sent[0].body.text.includes("ورقي")&&sent[0].body.text.includes("ترقية")); assert(!JSON.stringify(store2.get("st:crypto")).includes("TESTTOKEN"));
   rr=await t.tick("crypto"); assert.equal(sent.length,1); // no repeat
   // free text from the paired chat is answered read-only by the LLM; strangers are ignored; slash-commands never reach it
   sent.length=0; const seenP=[]; t.env.AI=undefined; const rf2=globalThis.fetch; globalThis.fetch=async(u,o)=>{ if(String(u).includes("sendChatAction")) return new Response("{}",{status:200}); if(String(u).startsWith("https://api.telegram.org/")){ sent.push({body:JSON.parse(o.body)}); return new Response("{}",{status:200}); } if(isLLM(u)){ seenP.push(JSON.parse(o.body).messages[0].content); return new Response(JSON.stringify({choices:[{message:{content:"الوضع هادي"}}]}),{status:200}); } return rf2(u,o); }; t.env.GEMINI_API_KEY="g";
@@ -129,21 +129,23 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   // command channel: change -> plan (pending) -> نفذ applies/queues; out-of-scope refused and recorded; stranger never approves
   const gem=(obj)=>{ globalThis.fetch=async(u,o)=>{ if(String(u).includes("sendChatAction")) return new Response("{}",{status:200}); if(String(u).startsWith("https://api.telegram.org/")){ sent.push({body:JSON.parse(o.body)}); return new Response("{}",{status:200}); } if(isLLM(u)) return new Response(JSON.stringify({choices:[{message:{content:typeof obj==="string"?obj:JSON.stringify(obj)}}]}),{status:200}); return rf2(u,o); }; };
   gem({intent:"change",kind:"setting",key:"assess_every_min",value:20,text_ar:"هغير تكرار التقييم لـ20 دقيقة. قول نفذ."}); sent.length=0; await hook("خلي التقييم كل 20 دقيقة"); assert(sent[0].body.text.includes("نفذ")); assert.equal(store2.get("tg").pending.kind,"setting");
-  await hook("نفذ",555); assert.equal(store2.get("cfg"),undefined); sent.length=0; await hook("نفذ"); assert.equal(store2.get("cfg").assess_every_min,20); assert(sent[0].body.text.includes("اتنفذ")); assert(store2.get("st:crypto").change_log.some(c=>c.type==="setting")); assert(!store2.get("tg").pending);
+  await hook("نفذ",555); assert.equal(store2.get("cfg"),undefined); sent.length=0; await hook("نفذ "+pid()); assert.equal(store2.get("cfg").assess_every_min,20); assert(sent[0].body.text.includes("اتنفذ")); assert(store2.get("st:crypto").change_log.some(c=>c.type==="setting")); assert(!store2.get("tg").pending);
   gem({intent:"change",kind:"setting",key:"assess_every_min",value:1,text_ar:"x"}); sent.length=0; await hook("خليه كل دقيقة"); assert(!store2.get("tg").pending); assert(sent[0].body.text.includes("برا الحدود"));
-  gem({intent:"change",kind:"setting",key:"guard_drawdown_pct",value:15,text_ar:"plan"}); await hook("خلي حد الهبوط 15%"); await hook("نفذ"); assert.equal(store2.get("cfg").guard_drawdown_pct,15);
-  gem({intent:"change",kind:"plugin",brief:"A volatility squeeze breakout tool using bollinger width and volume",text_ar:"plan"}); await hook("ضيف أداة squeeze"); await hook("نفذ"); const qq=store2.get("squeue"); assert.equal(qq.length,1); assert.equal(qq[0].kind,"plugin"); assert.equal(qq[0].status,"approved");
-  gem({intent:"change",kind:"code",brief:"Add a weekly summary field to the dashboard header",text_ar:"plan"}); await hook("ضيف ملخص أسبوعي"); await hook("نفذ"); assert.equal(store2.get("squeue").length,2); assert.equal(store2.get("squeue")[1].kind,"code");
+  gem({intent:"change",kind:"setting",key:"guard_drawdown_pct",value:15,text_ar:"plan"}); await hook("خلي حد الهبوط 15%"); await hook("نفذ "+pid()); assert.equal(store2.get("cfg").guard_drawdown_pct,15);
+  gem({intent:"change",kind:"plugin",brief:"A volatility squeeze breakout tool using bollinger width and volume",text_ar:"plan"}); await hook("ضيف أداة squeeze"); await hook("نفذ "+pid()); const qq=store2.get("squeue"); assert.equal(qq.length,1); assert.equal(qq[0].kind,"plugin"); assert.equal(qq[0].status,"approved");
+  gem({intent:"change",kind:"code",brief:"Add a weekly summary field to the dashboard header",text_ar:"plan"}); await hook("ضيف ملخص أسبوعي"); await hook("نفذ "+pid()); assert.equal(store2.get("squeue").length,2); assert.equal(store2.get("squeue")[1].kind,"code");
   gem({intent:"out_of_scope",text_ar:"مش هنفذ: أوامر حقيقية"}); sent.length=0; await hook("اشتري بيتكوين حقيقي"); assert(sent[0].body.text.includes("مش هنفذ")); assert.equal(store2.get("requests").length,1); assert(!store2.get("tg").pending);
   globalThis.fetch=rf2;
   // screenshot sequence: change phrased as answer -> forced plan stored; "نفذ" executes; "نفذ" with no pending builds from history; 24h expiry; status
   store2.set("squeue",[]); { const tg0=store2.get("tg"); tg0.pending=null; tg0.hist=[]; store2.set("tg",tg0); }
   gem({intent:"answer",text_ar:"هنفذ لما تقول نفذ"}); sent.length=0; await hook("عدل كودك وضيف تقرير اسبوعي");
   assert(store2.get("tg").pending, "change request must store a plan"); assert(sent[0].body.text.includes("نفذ"));
-  { const tg0=store2.get("tg"); tg0.pending.ts=Date.now()-23*3600000; store2.set("tg",tg0); }
-  sent.length=0; await hook("نفذ"); assert(store2.get("squeue").some(q=>q.status==="approved"), "approve within 24h queues");
+  { const tg0=store2.get("tg"); tg0.pending.ts=Date.now()-1.5*3600000; store2.set("tg",tg0); }
+  sent.length=0; await hook("نفذ"); assert(store2.get("tg").pending, "نفذ لوحدها لا تنفذ"); assert(sent[0].body.text.includes(pid()), "reply carries plan number"); await hook("نفذ 0000"); assert(store2.get("tg").pending, "رقم غلط لا ينفذ"); assert(!store2.get("squeue").some(q=>q.status==="approved"));
+  await hookRaw({update_id:5,message:{chat:{id:777,type:"group"},text:"نفذ "+pid()}}); assert(store2.get("tg").pending, "group chat ignored"); await hookRaw({update_id:9,message:{chat:{id:777,type:"private"},text:"مرحبا"}}); const nsent=sent.length; await hookRaw({update_id:9,message:{chat:{id:777,type:"private"},text:"مرحبا"}}); assert.equal(sent.length,nsent,"update_id dedupe");
+  sent.length=0; await hook("نفذ "+pid()); assert(store2.get("squeue").some(q=>q.status==="approved"), "approve with number queues"); const n1=store2.get("squeue").length; await hook("نفذ"); await hook("نفذ 1234"); assert.equal(store2.get("squeue").length,n1,"extra نفذ does not re-execute");
   { const tg0=store2.get("tg"); tg0.pending=null; store2.set("tg",tg0); } const nq=store2.get("squeue").length;
-  gem({intent:"answer",text_ar:"x"}); sent.length=0; await hook("نفذ"); assert.equal(store2.get("squeue").length,nq+1, "approve without pending builds from history");
+  gem({intent:"answer",text_ar:"x"}); sent.length=0; await hook("نفذ"); assert.equal(store2.get("squeue").length,nq, "approve without pending does not build from history");
   gem({intent:"answer",text_ar:"لسه مفيش حاجة اتنفذت، الطلب في الطابور"}); sent.length=0; await hook("يعني انت هتنفذ امتى"); assert(!store2.get("tg").pending); assert(sent[0].body.text.includes("الطابور"));
   // memory: log persists beyond 4, notes captured + obeyed in prompt, summary rolls, forget works
   { const base=store2.get("tgmem"); assert(base && base.log.length>=6, "log persisted");
@@ -167,6 +169,6 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   // voice: transcribed via Groq, never counts as approval
   gem({intent:"change",kind:"setting",key:"ai_cap",value:200,text_ar:"plan نفذ؟"}); await hook("زود الحد لـ200"); sent.length=0;
   { const real=globalThis.fetch; globalThis.fetch=async(u,o)=>{ u=String(u); if(u.includes("/getFile")) return Response.json({ok:true,result:{file_path:"v/1.oga"}}); if(u.includes("/file/bot")) return new Response(new Uint8Array([1,2,3])); if(u.includes("audio/transcriptions")) return Response.json({text:"نفذ"}); return real(u,o); };
-    await hookRaw({message:{chat:{id:CHAT},voice:{file_id:"f1",duration:3,file_size:1000}}}); assert(store2.get("tg").pending, "voice must not approve"); assert(sent.some(s=>String(s.body.text).includes("سمعت")));
+    await hookRaw({message:{chat:{id:CHAT,type:"private"},voice:{file_id:"f1",duration:3,file_size:1000}}}); assert(store2.get("tg").pending, "voice must not approve"); assert(sent.some(s=>String(s.body.text).includes("سمعت")));
     globalThis.fetch=real; }
   console.log("TELEGRAM OK"); globalThis.fetch=rf; }

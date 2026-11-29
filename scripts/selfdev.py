@@ -9,6 +9,23 @@ import datetime, json, os, re, subprocess, sys, urllib.request
 W = "https://evo-cfbot.mahmouudelsayd640.workers.dev"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
+PUSH_TOKEN = os.environ.pop("PUSH_TOKEN", "")  # kept out of the env that generated code and tests run in
+SAFE_CFG = "[core]\n\trepositoryformatversion = 0\n\tfilemode = true\n\tbare = false\n\tlogallrefupdates = true\n[remote \"origin\"]\n\turl = https://github.com/mayby640/evo-trader.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n"
+
+def harden_git():
+    # generated code may have touched .git/config or hooks: restore before any credentialed push
+    open(os.path.join(ROOT, ".git", "config"), "w").write(SAFE_CFG)
+    sh("rm -rf .git/hooks && mkdir .git/hooks")
+
+def push(args, check=False):
+    import base64
+    h = "AUTHORIZATION: basic " + base64.b64encode(("x-access-token:" + PUSH_TOKEN).encode()).decode()
+    env = dict(os.environ, GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="http.https://github.com/.extraheader", GIT_CONFIG_VALUE_0=h)
+    r = subprocess.run("git push -q " + args, shell=True, cwd=ROOT, capture_output=True, text=True, env=env)
+    if check and r.returncode:
+        raise RuntimeError("push " + args + " failed: " + r.stderr[-300:].replace(PUSH_TOKEN, "***") if PUSH_TOKEN else r.stderr[-300:])
+    return r
+
 def sh(cmd, check=False):
     r = subprocess.run(cmd, shell=True, cwd=ROOT, capture_output=True, text=True)
     if check and r.returncode:
@@ -59,20 +76,22 @@ def main():
         t = sh("sh bot/tests/run.sh"); rep["steps"]["tests"] = {"ok": t.returncode == 0, "tail": (t.stdout + t.stderr)[-300:]}; ok = t.returncode == 0
     if ok:
         e = sh("node scripts/edge.mjs %s" % name); rep["steps"]["edge"] = {"ok": e.returncode == 0 or dry, "out": e.stdout[-600:] + e.stderr[-200:], "waived_in_dry_run": dry and e.returncode != 0}; ok = e.returncode == 0 or dry
-    sh("git push -q -f origin selfdev/%s" % day)  # the branch is kept as the record either way
+    harden_git()
+    push("-f origin selfdev/%s" % day)  # the branch is kept as the record either way
     if ok and dry:  # rehearse the merge mechanics on a throwaway branch, leave main alone
         sh("git checkout -q -B selfdev-dryrun main && git merge -q --ff-only selfdev/%s" % day, check=True)
-        sh("git push -q -f origin selfdev-dryrun", check=True); sh("git checkout -q main")
+        push("-f origin selfdev-dryrun", check=True); sh("git checkout -q main")
         finish("dryrun-merged", "plugin %s merged into branch selfdev-dryrun only (main untouched)" % name)
     elif ok:
         sh("git checkout -q main && git merge -q --ff-only selfdev/%s" % day, check=True)
-        sh("git push -q origin main && git push -q -f origin selfdev-%s-pre" % day, check=True)
+        push("origin main", check=True); push("-f origin selfdev-%s-pre" % day, check=True)
         finish("merged", "plugin %s merged (needs deploy by the owner agent)" % name)
     else:
         sh("git checkout -q main")
         finish("rejected", "failed: " + ",".join(k for k, v in rep["steps"].items() if not v["ok"]))
     sh("git add reports && git -c user.name=evo-selfdev -c user.email=evo-selfdev@users.noreply.github.com commit -qm 'selfdev report %s'" % day)
-    sh("git pull -q --rebase origin main; git push -q origin main")
+    sh("git pull -q --rebase origin main")
+    push("origin main")
 
 if __name__ == "__main__":
     main()

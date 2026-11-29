@@ -90,8 +90,8 @@ function srcWeight(r) { // shrinkage toward a small prior: below NIMP_MIN_N meas
 const CAL_URLS = ["https://raw.githubusercontent.com/mayby640/evo-trader/main/docs/data/calendar.json", "https://nfs.faireconomy.media/ff_calendar_thisweek.json", "https://nfs.faireconomy.media/ff_calendar_nextweek.json"]; // first = copy refreshed every 4h by a GitHub Action (the feed rate-limits Worker IPs with 429)
 const EV_PRE_MS = 15 * 60000, EV_PAUSE_POST_MS = 5 * 60000, EV_DIR_MS = 30 * 60000; // pause 15 min before until 5 min after; then for 30 min only the side the post-event move confirms
 const CRYPTO_EV_RE = /CPI|FOMC|Federal Funds|Fed Chair|Non-Farm|NFP|Unemployment Rate|Interest Rate|PCE|GDP|Powell/i;
-export const CORR_CAP = { crypto: 4, forex: 2 }; // new same-direction entries per tick across all accounts in one correlated group
-const RULES_V = "r2"; // bump by hand whenever entry rules or filters change; attribution restarts so old and new rules never mix
+export const CORR_CAP = { crypto: 4, forex: 2 }; // same-direction champion positions (open + new this tick) across all accounts in one correlated group
+const RULES_V = "r3"; // bump by hand whenever entry rules or filters change; attribution restarts so old and new rules never mix
 const FLOOR_MAX_BLOCK = 0.6, FLOOR_MIN_CAND = 40; // soft filters may block at most 60% of the day's qualifying signals; beyond that they only re-weight
 function parseCal(arr) { const out = []; for (const e of (Array.isArray(arr) ? arr : [])) { if (!e || e.impact !== "High") continue; const ts = Date.parse(e.date); if (!isFinite(ts)) continue; out.push({ id: String(hash32(e.title + e.country + e.date)), title: String(e.title || "").slice(0, 60), cur: String(e.country || ""), ts }); } return out; }
 function evAffects(market, sym, ev) { if (market === "forex") return sym.replace("=X", "").includes(ev.cur); return ev.cur === "USD" && CRYPTO_EV_RE.test(ev.title); }
@@ -753,7 +753,7 @@ export class Bot {
       try { await this.newsGuard(st, market, qs, now, nowIso, out, open, kfn); } catch (e) { out.news_err = String(e).slice(0, 120); } tmk("newsGuard");
       // 2) entries on fresh candles (bounded work per tick)
       let tasks = 0; const cache = {}; out.opened = []; let evs = []; try { evs = open ? await this.calendar(market, qs, now) : []; } catch (e) { out.cal_err = String(e).slice(0, 80); } tmk("calendar"); if (this.calDbg) st.meta.cal_dbg = this.calDbg; st.meta.ev_next = evs.filter(e => e.ts > now - 3600000).sort((a, b) => a.ts - b.ts).slice(0, 4).map(e => ({ t: e.title, c: e.cur, ts: iso(e.ts) }));
-      const fday = (st.meta.fday && st.meta.fday.d === cairoDay(now)) ? st.meta.fday : (st.meta.fday = { d: cairoDay(now), cand: 0, blk: 0, bypass: 0, by: {} }); const used = {}; const blkNew = []; const tune = st.meta.tune || {};
+      const fday = (st.meta.fday && st.meta.fday.d === cairoDay(now)) ? st.meta.fday : (st.meta.fday = { d: cairoDay(now), cand: 0, blk: 0, bypass: 0, by: {} }); const used = {}; /* exposure: open champion positions already count toward the correlated-group cap (was per-tick only: 4 shorts in one candle = one bet, 4 stops) */ for (const a0 of Object.values(st.accounts || {})) for (const p0 of (a0.positions || [])) { const g0 = corrGroup(market, p0.symbol, p0.side); used[g0] = (used[g0] || 0) + 1; } const blkNew = []; const tune = st.meta.tune || {};
       const first = !st.meta.initialised;
       const tfOrder = TF_ORDER.filter(t => st.accounts[t]);
       try { // owner commands queued by /control, then guard evaluation

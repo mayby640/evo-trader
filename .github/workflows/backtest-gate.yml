@@ -15,16 +15,20 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-latest
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: backtest pre-filter (hidden holdout, promotion veto only)
-        run: node scripts/backtest-gate.mjs --runs 30
+        run: node scripts/backtest-gate.mjs --runs 300
+      - name: per-timeframe scoreboard (5m/15m counted apart from 1h/4h/1d)
+        continue-on-error: true
+        run: node scripts/scoreboard.mjs
       - name: commit
         run: |
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
-          git add docs/data/backtest-gate.json
+          git add docs/data/backtest-gate.json docs/data/tf-scoreboard.json reports/scoreboard.md
           git diff --cached --quiet || { git commit -m "backtest-gate: refresh" && git pull --rebase -q && git push -q; }

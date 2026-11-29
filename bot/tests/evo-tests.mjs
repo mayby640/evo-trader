@@ -1,5 +1,5 @@
 import {Bot,rankCands,tagLegacy,ownTrades,holdH,holdCandles,ctrlOk,beatsRandom} from "./worker.mjs"; import assert from "assert";
-const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v));
+const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v)); store.set("btgate",{at:Date.now(),gate:{genomes:{}}}); // offline: no live backtest-gate verdicts in tests
 const s={storage:{get:async k=>Array.isArray(k)?new Map(k.filter(x=>store.has(x)).map(x=>[x,clone(store.get(x))])):(store.has(k)?clone(store.get(k)):undefined),put:async(k,v)=>{ if(v===undefined&&typeof k==="object"){for(const [a,b] of Object.entries(k))store.set(a,clone(b));} else store.set(k,clone(v)); }}};
 const b=new Bot(s,{}); let r=await b.tick("crypto"); console.log("t0",JSON.stringify(r).slice(0,200));
 let st=store.get("st:crypto"); console.log("gpop",st.gpop.length,"follows",JSON.stringify(st.follows),"errs",r.genome_err,r.evo_err);

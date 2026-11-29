@@ -1,4 +1,4 @@
-import {Bot} from "./worker.mjs"; import assert from "assert";
+import {Bot,rankCands,tagLegacy,ownTrades} from "./worker.mjs"; import assert from "assert";
 const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v));
 const s={storage:{get:async k=>Array.isArray(k)?new Map(k.filter(x=>store.has(x)).map(x=>[x,clone(store.get(x))])):(store.has(k)?clone(store.get(k)):undefined),put:async(k,v)=>{ if(v===undefined&&typeof k==="object"){for(const [a,b] of Object.entries(k))store.set(a,clone(b));} else store.set(k,clone(v)); }}};
 const b=new Bot(s,{}); let r=await b.tick("crypto"); console.log("t0",JSON.stringify(r).slice(0,200));
@@ -8,7 +8,7 @@ const before=JSON.stringify(st.accounts), tfs=Object.keys(st.accounts);
 // bootstrap must not touch real accounts
 // force evolution with fabricated training results: make a non-champion 1h genome look great, champion mediocre
 const sh=b.sh.crypto; const pop1h=st.gpop.filter(g=>g.tf==="1h"&&g.id!==st.follows["1h"]); const star=pop1h[0].id;
-const mk=(p)=>Array.from({length:8},(_,i)=>({pnl:p,pnl_pct:p,opened:"x"+i,closed:"2026-11-28T2"+i+":00:00Z",symbol:"BTCUSDT"}));
+const mk=(p)=>Array.from({length:32},(_,i)=>({pnl:p,pnl_pct:p,opened:"x"+i,closed:"2026-11-28T2"+i+":00:00Z",symbol:"BTCUSDT"}));
 sh[star].acct.closed=mk(2); sh[star].dirty=true; for(const g of pop1h.slice(1)) { if(sh[g.id]) sh[g.id].acct.closed=mk(-1); }
 st.meta.evo_at=0; store.set("st:crypto",st);
 const champ0=st.follows["1h"]; r=await b.tick("crypto"); console.log("evo tick",JSON.stringify({evolved:r.evolved,err:r.evo_err}));
@@ -23,3 +23,14 @@ console.log("accounts positions kept:", JSON.stringify(Object.values(st.accounts
 // new genomes were bred and old replaced
 console.log("evolution log:", JSON.stringify(sd.evolution.slice(-1)[0]).slice(0,400));
 console.log("EVO TESTS OK");
+
+// --- hardening: ranking, tagging, 30-trade promotion with no-degradation check
+assert.deepEqual(rankCands([{sym:"A",score:0.5},{sym:"B",score:-2},{sym:"C",score:1}]).map(c=>c.sym),["B","C","A"],"ranked by |score|, not list order");
+{ const st2={accounts:{"1h":{closed:[{closed:"2026-11-28T01:00:00Z",pnl:1,pnl_pct:1},{closed:"2026-11-28T09:00:00Z",pnl:1,pnl_pct:1},{closed:"2026-11-28T12:00:00Z",pnl:1,pnl_pct:1,genome:"g-tagged"}]}},follows:{"1h":"g-now"},promotions:[{tf:"1h",ts:"2026-11-28T05:00:00Z",from:"g-old",to:"g-mid"},{tf:"1h",ts:"2026-11-28T10:00:00Z",from:"g-mid",to:"g-now"}]};
+  assert.equal(tagLegacy(st2),2); const c=st2.accounts["1h"].closed; assert.equal(c[0].genome,"g-old"); assert.equal(c[1].genome,"g-mid"); assert.equal(c[2].genome,"g-tagged");
+  const own=ownTrades(st2,{}, "1h","g-now",true); assert.equal(own.length,0,"champion fitness only from its own trades (not predecessors')"); }
+const bb=b; { const st3=store.get("st:crypto"); const sh3=bb.sh.crypto; const tf="4h"; const champ=st3.follows[tf]; const cand=st3.gpop.filter(g=>g.tf===tf&&g.id!==champ).map(g=>g.id);
+  const mkT=(n,p,lastNeg)=>Array.from({length:n},(_,i)=>({pnl:p,pnl_pct:(lastNeg&&i>=n-10)?-0.1:p,opened:"y"+i,closed:"2026-11-28T10:"+String(i).padStart(2,"0")+":00Z",symbol:"BTCUSDT"}));
+  const run=async(n,lastNeg)=>{ const st4=store.get("st:crypto"); st4.follows[tf]=champ; st4.accounts[tf].closed=[]; for(const id of cand) if(sh3[id]){ sh3[id].acct.closed=mkT(1,-1,false); sh3[id].dirty=true; } sh3[cand[0]].acct.closed=mkT(n,2,lastNeg); sh3[cand[0]].dirty=true; st4.meta.evo_at=0; store.set("st:crypto",st4); await bb.tick("crypto"); return store.get("st:crypto").follows[tf]; };
+  assert.equal(await run(29,false),champ,"29 trades: no promotion"); assert.equal(await run(30,true),champ,"30 trades but recent degradation: no promotion"); assert.equal(await run(30,false),cand[0],"30 clean trades: promoted"); }
+console.log("HARDENING OK");

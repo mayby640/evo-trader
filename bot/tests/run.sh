@@ -1,7 +1,7 @@
 #!/bin/sh
 # offline tests: expose worker internals as a module, then run every suite
 cd "$(dirname "$0")" || exit 1
-sed 's/^function \(signal\|curAtr\|watch\|posId\|resample4h\|heldCandles\|marketOpen\|fxSwapUsd\|rolloversCrossed\|fxEntryFill\|fxExitFill\|guardEval\|cairoDay\|parseAiAlerts\|parseAiClear\|parseAssess\|parseRss\|newsBlocked\|newsSymbols\|llmChat\)(/export function \1(/; s/^async function fxKlines(/export async function fxKlines(/; s/^async function llmChat(/export async function llmChat(/' ../worker.js > worker.mjs
+sed 's/^function \(signal\|curAtr\|watch\|posId\|resample4h\|heldCandles\|marketOpen\|fxSwapUsd\|rolloversCrossed\|fxEntryFill\|fxExitFill\|guardEval\|cairoDay\|parseAiAlerts\|parseAiClear\|parseAssess\|parseRss\|newsBlocked\|newsSymbols\|llmChat\|rankCands\|tagLegacy\|ownTrades\|fitness\)(/export function \1(/; s/^async function fxKlines(/export async function fxKlines(/; s/^async function llmChat(/export async function llmChat(/' ../worker.js > worker.mjs
 # fx-tests.mjs compares against Python reference values stored in the v1-archive tag; run it from a checkout of that tag
 for t in tests shadow-tests evo-tests guard-tests news-tests plugin-tests; do node $t.mjs || exit 1; done
 rm -f worker.mjs

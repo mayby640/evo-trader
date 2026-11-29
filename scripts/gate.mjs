@@ -1,7 +1,12 @@
 // Merge gate part 1 + 2: scope check, static scan, behavior check of every plugin. Exit 1 on any failure.
 // usage: node scripts/gate.mjs [--base <git ref>]  (scope check only when --base is given)
-import fs from "fs"; import path from "path"; import { execSync } from "child_process"; import crypto from "crypto";
-const root = process.env.EVO_ROOT || path.resolve(path.dirname(new URL(import.meta.url).pathname), ".."); const fails = [];
+import { spawnSync } from "child_process";
+if (!process.env.GATE_CHILD) { // run the whole gate in a child with a hard time limit: an infinite loop in a plugin must fail the gate, not hang it
+  const r = spawnSync(process.execPath, process.argv.slice(1), { env: { ...process.env, GATE_CHILD: "1" }, timeout: 120000, encoding: "utf8", maxBuffer: 8e6 });
+  if (r.error || r.status === null) { console.log("GATE FAIL\nbehavior check timed out or crashed (possible infinite loop): " + (r.error ? r.error.code : r.signal)); process.exit(1); }
+  process.stdout.write(r.stdout || ""); process.stderr.write(r.stderr || ""); process.exit(r.status); }
+import fs from "fs"; import path from "path"; import { execSync } from "child_process"; import crypto from "crypto"; import { checkPlugin, acornOk } from "./astcheck.mjs";
+const root = process.env.EVO_ROOT || path.resolve(path.dirname(new URL(import.meta.url).pathname), ".."); const fails = []; if (!acornOk()) fails.push("scripts/vendor/acorn.js hash mismatch");
 const bi = process.argv.indexOf("--base"); const base = bi > 0 ? process.argv[bi + 1] : null;
 const BUILTIN = ["ema_trend", "rsi", "macd", "bollinger", "stoch", "adx", "obv", "roc", "news"];
 if (base) { const files = execSync(`git diff --name-only ${base}...HEAD`, { cwd: root }).toString().split("\n").filter(Boolean);
@@ -15,7 +20,9 @@ const M = await import(mod + "?" + Date.now());
 for (const f of files) { const name = f.replace(/\.js$/, ""); const code = fs.readFileSync(path.join(dir, f), "utf8");
   if (!/^[a-z][a-z0-9_]{2,20}$/.test(name)) fails.push(name + ": bad name"); if (BUILTIN.includes(name)) fails.push(name + ": collides with built-in tool");
   const bad = code.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "").match(FORBID); if (bad) fails.push(name + ": forbidden token '" + bad[0] + "'");
+  { let lg = []; try { lg = JSON.parse(fs.readFileSync(path.join(dir, "libs.json"), "utf8")).map(l => l.name); } catch (e) {} for (const b of checkPlugin(code, lg)) fails.push(name + ": AST check: " + b); }
   if (code.length > 6000) fails.push(name + ": too long");
+  if (fails.some(f => f.startsWith(name + ":"))) continue; // never execute a plugin that failed the static checks
   const pl = M.PLUGINS[name]; if (!pl) { fails.push(name + ": not registered by build"); continue; }
   if (typeof pl.vote !== "function") { fails.push(name + ": no vote()"); continue; }
   const d = pl.defaults || {}; if (!Object.keys(d).length || Object.entries(d).some(([k, v]) => !k.startsWith(name + "_") || !(typeof v === "number" || typeof v === "string"))) fails.push(name + ": defaults must be name_-prefixed numbers/strings");
@@ -25,6 +32,7 @@ for (const f of files) { const name = f.replace(/\.js$/, ""); const code = fs.re
     for (const len of [0, 5, 30, 250]) { const xs = { c: x.c.slice(0, len), h: x.h.slice(0, len), l: x.l.slice(0, len), v: x.v.slice(0, len) }; const t0 = Date.now();
       try { const z1 = M.pluginVote(name, Object.assign({}, d), xs), z2 = M.pluginVote(name, Object.assign({}, d), xs); if (![-1, 0, 1].includes(z1)) fails.push(name + ": vote not in {-1,0,1}"); if (z1 !== z2) fails.push(name + ": non-deterministic"); if (z1 !== 0) nz++; } catch (e) { fails.push(name + ": threw " + e); }
       if (Date.now() - t0 > 200) fails.push(name + ": too slow"); } }
+  { const bs = pl.bounds || {}; const big = candles(5000, 7); for (const k of Object.keys(bs)) for (const v of bs[k]) for (const xs of [candles(250, 3), big]) { const t0 = Date.now(); try { const z = M.pluginVote(name, Object.assign({}, d, { [k]: v }), xs); if (![-1, 0, 1].includes(z)) fails.push(name + ": vote not in {-1,0,1} at " + k + "=" + v); } catch (e) { fails.push(name + ": threw at " + k + "=" + v + ": " + e); } if (Date.now() - t0 > 500) fails.push(name + ": too slow at " + k + "=" + v + " (" + xs.c.length + " candles)"); } }
   if (M.PLUGIN_ERR[name]) fails.push(name + ": runtime errors during behavior check (" + M.PLUGIN_ERR[name] + ")"); if (!nz) fails.push(name + ": never votes (always 0)"); }
 const libsPath = path.join(dir, "libs.json"); if (fs.existsSync(libsPath)) for (const l of JSON.parse(fs.readFileSync(libsPath, "utf8"))) { if (!/^\d+\.\d+\.\d+$/.test(l.version)) fails.push("lib " + l.name + ": version not pinned"); const fp = path.join(root, "bot/vendor", l.file); if (!fs.existsSync(fp) || crypto.createHash("sha256").update(fs.readFileSync(fp)).digest("hex") !== l.sha256) fails.push("lib " + l.name + ": missing/hash mismatch"); }
 if (fails.length) { console.log("GATE FAIL\n" + fails.join("\n")); process.exit(1); } console.log("GATE OK plugins=" + files.length);

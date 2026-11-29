@@ -100,9 +100,14 @@ const TOOL_DEFAULTS = {ema_trend:{fast:9,slow:21},rsi:{period:14,lo:30,hi:70,mod
 const PARAM_BOUNDS = {fast:[3,60],slow:[10,200],signal:[2,30],period:[3,60],lo:[10,45],hi:[55,90],mult:[1,3.5],k:[5,30],d:[2,10],min:[10,40],threshold:[1,5]};
 for (const [n, pl] of Object.entries(PLUGINS)) { TOOL_DEFAULTS[n] = Object.assign({}, pl.defaults); Object.assign(PARAM_BOUNDS, pl.bounds || {}); }
 const GBOUNDS = {entry_min:[2,4.5],stop_atr:[1,4],target_atr:[1.5,6],size_pct:[0.04,0.18]};
-const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 3, MIN_TRADES_PROMOTE = 5, PROMOTE_MARGIN = 0.5;
+const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 3, MIN_TRADES_PROMOTE = 30, PROMOTE_MARGIN = 0.5;
 const LLM_FEED_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/v4/llm-feed.json";
 function mkRng(seed) { let h = 2166136261; for (const ch of String(seed)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return () => { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; return h / 4294967296; }; }
+// trades are tagged with the genome that opened them; untagged legacy trades are assigned from the promotion log (or the current champion)
+function rankCands(c) { return c.slice().sort((x, y) => Math.abs(y.score) - Math.abs(x.score)); }
+function tagLegacy(st) { const out = []; for (const [tf, a] of Object.entries(st.accounts || {})) { const pr = (st.promotions || []).filter(p => p.tf === tf).sort((x, y) => String(x.ts).localeCompare(String(y.ts))); const now = (st.follows || {})[tf];
+    for (const t of a.closed || []) { if (t.genome) continue; let g = now; if (pr.length) { g = pr[0].from; for (const p of pr) if (String(p.ts) <= String(t.closed || "")) g = p.to; } if (g) { t.genome = g; t.genome_src = "migrated"; out.push(tf); } } } return out.length; }
+function ownTrades(st, sh, tf, id, isChamp) { const a = st.accounts[tf]; if (isChamp) { const own = (a ? a.closed : []).filter(t => t.genome === id); if (own.length >= 10) return own; const s2 = sh[id]; return (s2 ? s2.acct.closed : []).concat(own); } const s2 = sh[id]; return s2 ? s2.acct.closed : []; }
 function fitness(trades) { if (!trades || trades.length < 3) return 0; const rc = trades.slice(-40); let pnl = 0, wins = 0, peak = 0, dd = 0, cum = 0; for (const t of rc) { pnl += t.pnl_pct; if (t.pnl > 0) wins++; cum += t.pnl_pct; peak = Math.max(peak, cum); dd = Math.max(dd, peak - cum); } return pnl - 0.5 * dd + (wins / rc.length) * 1.5; }
 function randomGenome(r, tf, id) { const tools = {}; for (const n of Object.keys(TOOL_DEFAULTS)) if (r() < 0.55) tools[n] = Object.assign({}, TOOL_DEFAULTS[n]);
   const names = Object.keys(TOOL_DEFAULTS); while (Object.keys(tools).length < MIN_AGREE) { const n = names[Math.floor(r() * names.length)]; if (!tools[n]) tools[n] = Object.assign({}, TOOL_DEFAULTS[n]); }
@@ -211,7 +216,7 @@ function closePos(acct, pos, q, reason, nowIso) {
   const swap = mk === "forex" ? fxSwapUsd(pos.symbol, pos.side, pos.qty_usd, pos.entry, rolloversCrossed(pos.opened, nowIso)) : 0;
   const pnl = rnd(gross - fees + swap, 2);
   acct.balance = rnd(acct.balance + pnl, 2);
-  const rec = { symbol: pos.symbol, side: pos.side, entry: pos.entry, entry_mid: pos.entry_mid, exit: rnd(fill, 8), exit_mid: rnd(q.mid, 8), qty_usd: pos.qty_usd, pnl, pnl_pct: rnd(pnl / pos.qty_usd * 100, 3), fees: rnd(fees, 4), swap: rnd(swap, 4), gross: rnd(gross, 4), opened: pos.opened, closed: nowIso, reason, tools: pos.tools || [] };
+  const rec = { genome: pos.genome || null, symbol: pos.symbol, side: pos.side, entry: pos.entry, entry_mid: pos.entry_mid, exit: rnd(fill, 8), exit_mid: rnd(q.mid, 8), qty_usd: pos.qty_usd, pnl, pnl_pct: rnd(pnl / pos.qty_usd * 100, 3), fees: rnd(fees, 4), swap: rnd(swap, 4), gross: rnd(gross, 4), opened: pos.opened, closed: nowIso, reason, tools: pos.tools || [] };
   acct.closed.push(rec); if (acct.closed.length > 300) acct.closed = acct.closed.slice(-300);
   acct.positions = acct.positions.filter(p => p !== pos);
   return rec;
@@ -293,12 +298,12 @@ export class Bot {
         st.meta.llm_seen.push(m.ts); st.meta.llm_seen = st.meta.llm_seen.slice(-20); st.change_log.push({ ts: nowIso, type: "llm_inject", added, note: String(m.note || "").slice(0, 300) }); st.meta.llm_note = { ts: m.ts, note: String(m.note || "").slice(0, 600), opinion: String(m.opinion || "").slice(0, 900) }; st.dirty = true; } } catch (e) {}
     if (now - (st.meta.evo_at || 0) < EVOLVE_MS) return;
     st.meta.evo_at = now; st.dirty = true; st.promotions = st.promotions || [];
-    const r = mkRng(market + now); const events = [];
+    const tagged = tagLegacy(st); const r = mkRng(market + now); const events = []; if (tagged) { st.dirty = true; events.push("وسم " + tagged + " صفقة قديمة بالجينوم"); }
     for (const tf of tfs) {
       const champId = (st.follows || {})[tf]; const members = st.gpop.filter(g => g.tf === tf);
-      const score = g => { if (g.id === champId) { const a = st.accounts[tf]; return { f: fitness(a.closed), n: a.closed.length }; } const s2 = sh[g.id]; return { f: fitness(s2 ? s2.acct.closed : []), n: s2 ? s2.acct.closed.length : 0 }; };
+      const score = g => { const tr = ownTrades(st, sh, tf, g.id, g.id === champId); return { f: fitness(tr), n: tr.length, tr }; };
       const ranked = members.map(g => Object.assign({ g }, score(g))).sort((a, b) => b.f - a.f);
-      const cur = ranked.find(x => x.g.id === champId); const best = ranked.find(x => x.g.id !== champId && x.n >= MIN_TRADES_PROMOTE);
+      const cur = ranked.find(x => x.g.id === champId); const best = ranked.find(x => x.g.id !== champId && x.n >= MIN_TRADES_PROMOTE && x.tr.slice(-10).reduce((q, t) => q + t.pnl_pct, 0) >= 0); // >=30 trades and no recent degradation (last 10 trades not net negative)
       if (best && (!cur || best.f > cur.f + PROMOTE_MARGIN)) { st.follows[tf] = best.g.id; events.push("ترقية " + best.g.id + " إلى البطل على " + tf + " بدل " + champId); }
       // culling + breeding among non-champions: replace the weakest that have evidence (>=3 trades) or are stale, with mutants of the strongest
       const champNow = st.follows[tf]; const nonCh = ranked.filter(x => x.g.id !== champNow); const survivors = nonCh.slice(0, SURVIVORS_PER_TF).map(x => x.g);
@@ -311,7 +316,7 @@ export class Bot {
     // plugin sweep: plugins that hit the runtime-error limit, or whose genomes (>=10 trades) are below the median fitness, are switched off (reversible: remove the name from st.plugin_off)
     st.plugin_off = st.plugin_off || []; const offNow = [];
     for (const n of PLUGIN_OFF) if (!st.plugin_off.includes(n)) offNow.push([n, "أخطاء تشغيل >= " + PLUGIN_MAX_ERR]);
-    const allF = st.gpop.map(g => { const sc = g.id === (st.follows || {})[g.tf] ? st.accounts[g.tf].closed : ((sh[g.id] || { acct: { closed: [] } }).acct.closed); return { g, n: sc.length, f: fitness(sc) }; });
+    const allF = st.gpop.map(g => { const sc = ownTrades(st, sh, g.tf, g.id, g.id === (st.follows || {})[g.tf]); return { g, n: sc.length, f: fitness(sc) }; });
     const med = allF.map(x => x.f).sort((a, b) => a - b)[Math.floor(allF.length / 2)];
     for (const n of Object.keys(PLUGINS)) { if (st.plugin_off.includes(n)) continue; const own = allF.filter(x => x.g.tools && x.g.tools[n] && x.n >= 10); if (own.length && own.every(x => x.f < med)) offNow.push([n, "أداء أقل من الوسيط (" + own.length + " جينوم >=10 صفقات)"]); }
     for (const [n, why] of offNow) { st.plugin_off.push(n); PLUGIN_OFF.add(n); events.push("إيقاف أداة " + n + ": " + why); st.change_log.push({ ts: nowIso, type: "plugin_off", note: n + ": " + why }); }
@@ -539,7 +544,7 @@ export class Bot {
       } catch (e) { out.guard_err = String(e).slice(0, 120); }
       for (const tf of (open ? tfOrder : [])) {
         const g = st.genomes && st.genomes[tf]; const acct = st.accounts[tf]; if (!g || !acct) continue;
-        const cur = Math.floor(now / TF_MS[tf]) * TF_MS[tf];
+        const cur = Math.floor(now / TF_MS[tf]) * TF_MS[tf]; const cands = [];
         for (const sym of syms) {
           const key = tf + ":" + sym; if (st.meta.last_candle[key] === cur) continue;
           if (first) { st.meta.last_candle[key] = cur; st.dirty = true; continue; } // start: do not mass-enter on old candles
@@ -555,9 +560,14 @@ export class Bot {
           if (newsBlocked(st, sym, now) || acct.positions.some(p => p.symbol === sym) || acct.positions.length >= MAX_POSITIONS || acct.paused || (acct.guard && (acct.guard.until === null || acct.guard.until > now))) continue;
           const [side, score, agreeing] = signal(g, kl, fkl); if (side === null) continue;
           const q = qs[sym]; if (!q || q.stale) continue;
-          const a = curAtr(kl); const qty = rnd(acct.balance * g.size_pct, 2); if (qty < 5) continue;
+          const a = curAtr(kl); cands.push({ sym, side, score, agreeing, q, a });
+        }
+        // rank by signal strength (not symbol-list order) and open the strongest while slots remain
+        for (const cd of rankCands(cands)) { const { sym, side, score, agreeing, q, a } = cd;
+          if (acct.positions.length >= MAX_POSITIONS || acct.positions.some(p => p.symbol === sym)) continue;
+          const qty = rnd(acct.balance * g.size_pct, 2); if (qty < 5) continue;
           const fill = entryFillM(market, sym, side, q);
-          const pos = { id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * a, 8), target: rnd(fill + side * g.target_atr * a, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: fx ? 0 : FEE, market };
+          const pos = { genome: g.id, id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * a, 8), target: rnd(fill + side * g.target_atr * a, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: g.max_hold, tools: agreeing, fee: fx ? 0 : FEE, market };
           acct.positions.push(pos); out.opened.push(tf + ":" + sym);
           st.decisions.push({ ts: nowIso, kind: "entry", market, tf, symbol: sym, side, role: "champion", genome: g.id, gen: g.gen, score, entry_min: g.entry_min, agreeing, price_mid: rnd(q.mid, 8), entry_fill: pos.entry, qty_usd: qty, why: "إشارة " + (side === 1 ? "شراء" : "بيع") + " بقوة " + Math.abs(score) + " (حد الدخول " + g.entry_min + ") مع " + agreeing.length + " أدوات متفقة (" + agreeing.join(", ") + ")" }); st.decisions = st.decisions.slice(-200);
         }

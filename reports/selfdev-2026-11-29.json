@@ -1,0 +1,25 @@
+{
+ "day": "2026-11-29",
+ "steps": {
+  "gate": {
+   "ok": true,
+   "out": "GATE OK plugins=1\n"
+  },
+  "tests": {
+   "ok": true,
+   "tail": " على 15m\",\"ولّد e-tp8osa15m1 (roc.period,target_atr) بدل l-tp8l1m-0 على 15m\",\"ولّد e-tp8osa15m2 (news.threshold) بدل x1\nEVO TESTS OK\nGUARD UNIT OK\nGUARD INTEGRATION OK\nNEWS UNIT OK\nnews tick {\"fresh\":2,\"cand\":1,\"ai\":\"ok:mock\"} [ 'BTCUSDT' ] undefined\nNEWS INTEGRATION OK\nLLM CHAIN OK\nPLUGIN TESTS OK\n"
+  },
+  "edge": {
+   "ok": false,
+   "out": "{\"plugin\":\"vol_break\",\"symbols\":6,\"holdout_trades\":28,\"plugin_mean\":-0.00031,\"plugin_t\":-0.05,\"best_builtin_by_train\":\"obv\",\"builtin_holdout_mean\":-0.00139,\"builtin_holdout_trades\":266,\"positive_symbols\":4,\"pass\":false}\n"
+  }
+ },
+ "proposal": {
+  "name": "vol_break",
+  "provider": "groq",
+  "rationale": "أداة كسر التقلب تستخدم متوسط المدى الحقيقي لتحديد مستويات الاختراق مع تأكيد حجم التداول. تساعد على التقاط تحركات الأسعار القوية في اتجاه الصعود أو الهبوط.",
+  "code": "export default {\n  defaults: { vol_break_atr_period: 14, vol_break_atr_mult: 1.5, vol_break_vol_sma: 20 },\n  bounds: { vol_break_atr_period: [5, 30], vol_break_atr_mult: [0.5, 3], vol_break_vol_sma: [5, 60] },\n  vote(p, x, ind) {\n    const n = x.c.length;\n    const per = p.vol_break_atr_period;\n    if (n < per + 2) return 0;\n    const atrArr = ind.atr(x.h, x.l, x.c, per);\n    const atr = ind.last(atrArr);\n    if (atr == null) return 0;\n    const prevHigh = x.h[n - 2];\n    const prevLow = x.l[n - 2];\n    const close = x.c[n - 1];\n    const vol = x.v[n - 1];\n    const volSmaArr = ind.sma(x.v, p.vol_break_vol_sma);\n    const avgVol = ind.last(volSmaArr);\n    if (avgVol == null) return 0;\n    const mult = p.vol_break_atr_mult;\n    if (close > prevHigh + atr * mult && vol > avgVol) return 1;\n    if (close < prevLow - atr * mult && vol > avgVol) return -1;\n    return 0;\n  }\n};"
+ },
+ "status": "rejected",
+ "why": "failed: edge"
+}

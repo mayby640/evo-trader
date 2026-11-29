@@ -143,12 +143,13 @@ const NEWS_EXIT_THR = 0.7; // closing an open position on news needs a strong, r
 // news vs technical signal: news never opens a trade by itself. Against the technical side it vetoes (|mood| >= genome.news_conflict, evolvable 0.25..0.8, default 0.4); with it, it lifts the entry ranking.
 function newsAdj(g, side, mood, boost) { if (mood === null || mood === undefined || !isFinite(mood)) return { veto: false, mult: 1, al: 0 }; const al = side * mood; const th = typeof g.news_conflict === "number" ? g.news_conflict : 0.4; return { veto: al <= -th, mult: 1 + (typeof boost === "number" ? boost : 0.5) * al, al }; }
 // lifecycle: no verdict before CULL_MIN_TRADES; eliminate only if net-negative after fees AND not better than the random baseline; promote only net-positive AND better than baseline
-const CULL_MIN_TRADES = 10;
+const CULL_MIN_TRADES = 30; // was 10: no cull verdict on fewer than 30 trades (same floor as promotion)
+const TRIAL_MS = { "5m": 1 * 86400000, "15m": 2 * 86400000, "1h": 7 * 86400000, "4h": 14 * 86400000, "1d": 60 * 86400000 }; // a seed genome with 0 trades is not replaced before its trial ends (1h is my pick: not in the proposal)
 // backtest pre-filter (promotion only): docs/data/backtest-gate.json is built offline from a hidden holdout (last 40% of history). Only an explicit "fail" blocks promotion; unknown/weak/pass/missing never block.
 const BT_GATE_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/docs/data/backtest-gate.json";
 function btGateOk(gate, id) { const v = gate && gate.genomes && gate.genomes[id]; return !(v && v.verdict === "fail"); }
 function beatsRandom(tr, rb) { if (!rb || !(rb.random_trades >= 10) || rb.random_mean_pct === null || rb.random_mean_pct === undefined) return true; return tr.reduce((q, t) => q + t.pnl_pct, 0) / tr.length > rb.random_mean_pct; }
-const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 3, MIN_TRADES_PROMOTE = 30, PROMOTE_MARGIN = 0.5;
+const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 1, MIN_TRADES_PROMOTE = 30, PROMOTE_MARGIN = 0.5;
 const LLM_FEED_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/v4/llm-feed.json";
 function mkRng(seed) { let h = 2166136261; for (const ch of String(seed)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return () => { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; return h / 4294967296; }; }
 // trades are tagged with the genome that opened them; untagged legacy trades are assigned from the promotion log (or the current champion)
@@ -374,9 +375,9 @@ export class Bot {
       if (best && (!cur || best.f > cur.f + PROMOTE_MARGIN)) { st.follows[tf] = best.g.id; events.push("ترقية " + best.g.id + " إلى البطل على " + tf + " بدل " + champId); }
       // culling + breeding among non-champions: replace the weakest that have evidence (>=3 trades) or are stale, with mutants of the strongest
       const champNow = st.follows[tf]; const nonCh = ranked.filter(x => x.g.id !== champNow); const survivors = nonCh.slice(0, SURVIVORS_PER_TF).map(x => x.g);
-      const weak = nonCh.slice().reverse().filter(x => x.n >= CULL_MIN_TRADES || ((x.g.gen || 0) === 0 && x.n === 0)).slice(0, MAX_REPLACE_PER_TF); const parents = survivors.length ? survivors : [st.gpop.find(g => g.id === champNow)].filter(Boolean);
+      for (const x of nonCh) if (!x.g.born) { x.g.born = now; st.dirty = true; } /* clock for the trial starts when first seen */ const weak = nonCh.slice().reverse().filter(x => x.n >= CULL_MIN_TRADES || ((x.g.gen || 0) === 0 && x.n === 0 && now - x.g.born >= (TRIAL_MS[tf] || 0))).slice(0, MAX_REPLACE_PER_TF); const parents = survivors.length ? survivors : [st.gpop.find(g => g.id === champNow)].filter(Boolean);
       for (let i = 0; i < weak.length && parents.length; i++) { const w = weak[i].g; if (weak[i].n >= CULL_MIN_TRADES) { const net = weak[i].tr.reduce((q, t) => q + t.pnl_pct, 0); if (!(net < 0 && !beatsRandom(weak[i].tr, rbs[tf]))) continue; st.meta.archive.push({ id: weak[i].g.id, tf, tools: Object.keys(weak[i].g.tools || {}), trades: weak[i].n, net_pct: rnd(net, 3), ts: nowIso }); st.meta.archive = st.meta.archive.slice(-100); events.push("أعدم " + weak[i].g.id + " على " + tf + " بعد " + weak[i].n + " صفقة (صافي " + rnd(net, 2) + "% وأقل من العشوائي)"); } const id = "e-" + Math.floor(now / 1000).toString(36) + tf + i;
-        const child = i === weak.length - 1 && r() < 0.4 ? randomGenome(r, tf, id) : mutateGenome(parents[Math.floor(r() * parents.length)], r, id); child.tf = tf;
+        const child = i === weak.length - 1 && r() < 0.4 ? randomGenome(r, tf, id) : mutateGenome(parents[Math.floor(r() * parents.length)], r, id); child.tf = tf; child.born = now;
         st.gpop = st.gpop.filter(g => g.id !== w.id); st.gpop.push(child); events.push("ولّد " + child.id + " (" + (child.changes || ["جديد عشوائي"]).join(",") + ") بدل " + w.id + " على " + tf);
         if (sh[w.id]) { sh[w.id].retired = true; sh[w.id].dirty = true; } }
     }

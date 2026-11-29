@@ -34,6 +34,15 @@ const bb=b; { const st3=store.get("st:crypto"); const sh3=bb.sh.crypto; const tf
   const run=async(n,lastNeg)=>{ const st4=store.get("st:crypto"); st4.follows[tf]=champ; st4.accounts[tf].closed=[]; for(const id of cand) if(sh3[id]){ sh3[id].acct.closed=mkT(1,-1,false); sh3[id].dirty=true; } sh3[cand[0]].acct.closed=mkT(n,2,lastNeg); sh3[cand[0]].dirty=true; st4.meta.evo_at=0; store.set("st:crypto",st4); await bb.tick("crypto"); return store.get("st:crypto").follows[tf]; };
   assert.equal(await run(29,false),champ,"29 trades: no promotion"); assert.equal(await run(30,true),champ,"30 trades but recent degradation: no promotion"); assert.equal(await run(30,false),cand[0],"30 clean trades: promoted"); }
 console.log("HARDENING OK");
+// --- lifecycle: trial period for 0-trade seed genomes, at most 1 replacement per timeframe per evolution
+{ const tf="1d"; const evo=async()=>{ const x=store.get("st:crypto"); x.meta.evo_at=0; store.set("st:crypto",x); await b.tick("crypto"); return store.get("st:crypto"); };
+  const ids=x=>x.gpop.filter(g=>g.tf===tf).map(g=>g.id).sort().join();
+  let x=store.get("st:crypto"); for(const g of x.gpop.filter(g=>g.tf===tf)){ g.gen=0; g.born=Date.now(); } for(const id of Object.keys(b.sh.crypto)) if(b.sh.crypto[id].acct&&b.sh.crypto[id].acct.closed) { /* keep existing training trades out of the way */ }
+  const champ=x.follows[tf]; const sh=b.sh.crypto; for(const g of x.gpop.filter(g=>g.tf===tf&&g.id!==champ)){ if(sh[g.id]){ sh[g.id].acct.closed=[]; sh[g.id].dirty=true; } } store.set("st:crypto",x);
+  const before=ids(x); x=await evo(); assert.equal(ids(x),before,"inside the trial: 0-trade seed genomes are kept");
+  for(const g of x.gpop.filter(g=>g.tf===tf)) g.born=Date.now()-61*86400000; store.set("st:crypto",x); const n0=x.gpop.filter(g=>g.tf===tf).map(g=>g.id); x=await evo(); const gone=n0.filter(id=>!x.gpop.some(g=>g.id===id)); assert.equal(gone.length,1,"after the trial: exactly 1 replacement per timeframe per evolution (got "+gone.length+")"); }
+console.log("LIFECYCLE TRIAL OK");
+
 
 // --- max hold in hours per timeframe; /queue key check
 assert.equal(holdH({tf:"5m",max_hold:96}),8); assert.equal(holdH({tf:"1h",max_hold:96}),96); assert.equal(holdH({tf:"1d",max_hold:96}),720,"legacy 1d (96 candles=2304h) clamps to the 1d max"); assert.equal(holdH({tf:"15m",max_hold_h:24,max_hold:999}),24); assert.equal(holdH({tf:"4h"}),144);

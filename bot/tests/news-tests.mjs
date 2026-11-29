@@ -166,9 +166,9 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
     globalThis.fetch=async(u,o)=>{ if(isLLM(u)) return Response.json({choices:[{message:{content:JSON.stringify({dup:false,why:"جديد"})}}]}); return real(u,o); };
     const sg0=store2.get("sugg"); sg0.last=0; sg0.n=0; store2.set("sugg",sg0); const r2=await t.suggest("k-new","اقتراح جديد فعلا"); assert.equal(r2,true);
     globalThis.fetch=real; }
-  // voice: transcribed via Groq, never counts as approval
+  // voice: transcribed via Groq, "نفذ" by voice approves like text
   gem({intent:"change",kind:"setting",key:"ai_cap",value:200,text_ar:"plan نفذ؟"}); await hook("زود الحد لـ200"); sent.length=0;
   { const real=globalThis.fetch; globalThis.fetch=async(u,o)=>{ u=String(u); if(u.includes("/getFile")) return Response.json({ok:true,result:{file_path:"v/1.oga"}}); if(u.includes("/file/bot")) return new Response(new Uint8Array([1,2,3])); if(u.includes("audio/transcriptions")) return Response.json({text:"نفذ"}); return real(u,o); };
-    await hookRaw({message:{chat:{id:CHAT,type:"private"},voice:{file_id:"f1",duration:3,file_size:1000}}}); assert(store2.get("tg").pending, "voice must not approve"); assert(sent.some(s=>String(s.body.text).includes("سمعت")));
+    await hookRaw({message:{chat:{id:CHAT,type:"private"},voice:{file_id:"f1",duration:3,file_size:1000}}}); assert(!store2.get("tg").pending, "voice approves latest pending"); assert(store2.get("cfg").ai_cap===200,"voice approval applied"); assert(sent.some(s=>String(s.body.text).includes("سمعت")));
     globalThis.fetch=real; }
   console.log("TELEGRAM OK"); globalThis.fetch=rf; }

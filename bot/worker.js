@@ -819,8 +819,9 @@ export class Bot {
             sig++; out.sh_sig = sig; s.lc[sym] = cur; if (kl.length < 60) continue;
             const a = s.acct; if (a.positions.some(p => p.symbol === sym) || a.positions.length >= MAX_POSITIONS) continue;
             const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood); if (side === null) continue;
-            if (newsAdj(g, side, mood, tune.boost).veto) continue; { const q0 = qs[sym]; const es0 = q0 && eventState(evs, market, sym, now, side, curAtr(kl) / q0.mid); if (es0 && es0.st !== "dir-ok") continue; }
-            const q = qs[sym]; if (!q || q.stale) continue; const atr = curAtr(kl); const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
+            // same entry rules as the champion: manual/news blocks, news veto, event window, per-account correlation cap (no soft floor: training never bypasses)
+            if (newsBlocked(st, sym, now)) continue; const q = qs[sym]; if (!q || q.stale) continue; const atr = curAtr(kl);
+            { const used2 = {}; for (const p of a.positions) { const gp = corrGroup(market, p.symbol, p.side); used2[gp] = (used2[gp] || 0) + 1; } const fr2 = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: atr / q.mid, fday: { cand: 0, blk: 0, by: {} }, used: used2, boost: tune.boost }); if (!fr2.ok) continue; } const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
             const fill = entryFillM(market, sym, side, q);
             a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold_h: holdH(g), max_hold: holdCandles(holdH(g), s.tf), tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++; s.dirty = true;
           } }

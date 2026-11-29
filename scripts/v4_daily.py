@@ -3,7 +3,6 @@
 inject validated LLM genome designs. Paper only. No secrets are stored anywhere."""
 import json, os, sys, urllib.request, datetime
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from bot import llm
 
 W = "https://evo-cfbot.mahmouudelsayd640.workers.dev"
 
@@ -32,10 +31,14 @@ def main():
                    if g["trades"] >= 1][:30]
         changes = [str(e.get("events") or e.get("note") or e.get("type")) for e in sh.get("evolution", [])][-8:]
         summary = {"market": m, "stats": s, "genomes": genomes, "recent_changes": changes}
+        # the LLM review now runs inside the Worker (own keys, same provider chain); GitHub only publishes it
         try:
-            r = llm.review(summary, [])
+            d = get("/daily?market=" + m)
+            r = {"note_ar": d.get("note", ""), "opinion_plan_ar": d.get("opinion", ""), "inject_genomes": d.get("genomes", []), "llm_ok": bool(d.get("llm_ok"))}
+            if d.get("none") or d.get("day") != day and d.get("day") != (now + datetime.timedelta(hours=2)).strftime("%Y-%m-%d"):
+                r["note_ar"] = "(مراجعة الـWorker لسه ما اتولدتش النهارده) " + r["note_ar"]
         except Exception as e:  # never break the loop
-            r = {"note_ar": "تعذّر الوصول للنموذج اليوم (%s)" % str(e)[:80], "opinion_plan_ar": "", "inject_genomes": [], "llm_ok": False}
+            r = {"note_ar": "تعذّر قراءة مراجعة الـWorker (%s)" % str(e)[:80], "opinion_plan_ar": "", "inject_genomes": [], "llm_ok": False}
         feed[m] = {"ts": ts, "note": r.get("note_ar", ""), "opinion": r.get("opinion_plan_ar", ""),
                    "genomes": [g for g in (r.get("inject_genomes") or [])][:3], "llm_ok": bool(r.get("llm_ok"))}
         today = [t for a in accts.values() for t in a.get("closed", []) if str(t.get("closed", "")).startswith(day)]

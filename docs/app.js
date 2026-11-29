@@ -154,6 +154,22 @@ function pnlPct(u, qty) {
 
 const CAIRO_FMT = new Intl.DateTimeFormat("en-GB", {timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
 // stored data stays UTC; display is always Cairo time
+function assessBox(n) {
+  if (!n) return "";
+  const a = n.assess;
+  if (!a) return `<div class="card" style="margin-top:8px;padding:8px 10px"><b>تقييم الذكاء الاصطناعي (كل 10 دقايق)</b><div class="dim" style="font-size:12px">لسه ما اشتغلش.</div></div>`;
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(a.ts)) / 60000));
+  const logs = (n.log || []).slice(-3).reverse().map(l => `<li>${ts(l.ts)} · ${esc((l.symbols || []).join("، "))} · ${l.lifted ? "رفع حظر" : "حظر"} · ${esc(l.reason || "")}</li>`).join("");
+  const st = n.stats || {}; const prov = Object.entries(st).map(([k, v]) => k + " " + (v.ok || 0) + " نجاح/" + (v.err || 0) + " فشل").join(" · ");
+  return `<div class="card" style="margin-top:8px;padding:8px 10px"><b>تقييم الذكاء الاصطناعي (كل 10 دقايق)</b>
+    <span class="pill ${a.ok ? "on" : "off"}">${a.ok ? "شغال" : "فشل آخر تقييم"}</span>
+    <div style="font-size:13px;margin-top:4px">${esc(a.view || "—")}</div>
+    <div class="dim" style="font-size:12px;margin-top:4px">آخر تقييم من ${mins} دقيقة · المصدر ${esc(a.provider || "?")} · شاف ${a.seen != null ? a.seen : "?"} رمز${a.blind && a.blind.length ? " · مش شايف: " + esc(a.blind.join("، ")) : ""}</div>
+    <div class="dim" style="font-size:12px">مكالمات اليوم ${n.ai_calls_today != null ? n.ai_calls_today : "?"} من ${n.cap || 300}${prov ? " · " + esc(prov) : ""}</div>
+    ${logs ? `<ul class="dim" style="font-size:12px;margin:4px 0 0;padding-inline-start:18px">${logs}</ul>` : ""}
+  </div>`;
+}
+
 function ts(iso) {
   if (!iso) return "—";
   const s = /(Z|[+-]\d\d:?\d\d)$/.test(iso) ? iso : iso + "Z";
@@ -468,6 +484,7 @@ async function renderMarket(market) {
         <button class="btn ${m.paused ? "go" : "warn"}" onclick="controlCmd('/${m.paused ? "resume" : "pause"} ${market}', this)">${m.paused ? "▶ تشغيل الكل" : "⏸ إيقاف الكل"}</button>
         <span class="dim" style="font-size:12px">حارس المخاطر: خسارة يومية ${m.limits ? m.limits.daily_loss_pct : 3}% · ${m.limits ? m.limits.consec_losses : 4} خسائر متتالية (إيقاف ${m.limits ? m.limits.cooldown_h : 6} ساعات) · هبوط ${m.limits ? m.limits.drawdown_pct : 10}% من القمة (يدوي)${m.guard && m.guard.length ? " · مفعّل: " + esc(m.guard.join(", ")) : ""}</span>
         <div class="dim" style="font-size:12px;margin-top:4px">حارس الأخبار: ${m.news ? (m.news.blocks.length ? m.news.blocks.map(b => esc(b.symbol) + " (" + esc(b.reason) + " · محظور من " + ts(b.since) + " · ينتظر قرار الـLLM لرفعه)").join(" · ") : "لا حظر حالياً") + " · عناوين جديدة آخر فحص " + m.news.fetched : "لم يعمل بعد"}</div>
+        ${assessBox(m.news)}
       </div>
     </div>
     <div class="card"><h2>منحنى الرصيد <span class="pill">Equity</span></h2>

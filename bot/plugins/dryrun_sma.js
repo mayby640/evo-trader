@@ -1,0 +1,1 @@
+export default { defaults: { dryrun_sma_n: 20 }, bounds: { dryrun_sma_n: [5, 60] }, vote(p, x, ind) { const n = p.dryrun_sma_n | 0; const c = x.c; if (c.length < n + 2) return 0; const a = ind.sma(c, n); const v = a[a.length - 1]; if (v === null) return 0; return c[c.length - 1] > v ? 1 : -1; } };

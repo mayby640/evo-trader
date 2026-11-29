@@ -45,16 +45,17 @@
   },
   "4h": {
    "wins": 1,
-   "losses": 0,
-   "trades": 1,
-   "net_pct": 1.713,
-   "last_closed": "2026-11-29T10:50:44Z",
+   "losses": 3,
+   "trades": 4,
+   "net_pct": -2.648,
+   "last_closed": "2026-11-29T18:16:44Z",
    "keys_at_last": [
-    "BNBUSDT|2026-11-28T16:15:14Z|2026-11-29T10:50:44Z"
+    "BTCUSDT|2026-11-28T16:15:14Z|2026-11-29T18:16:44Z",
+    "ETHUSDT|2026-11-28T16:15:14Z|2026-11-29T18:16:44Z"
    ],
    "tier": "main",
-   "win_rate": 1,
-   "progress": "1/100",
+   "win_rate": 0.25,
+   "progress": "4/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
@@ -75,6 +76,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2026-11-29T14:48:28.948Z",
+ "generated": "2026-11-29T20:03:22.374Z",
  "ready_after": 100
 }

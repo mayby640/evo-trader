@@ -472,7 +472,7 @@ export class Bot {
     for (const w of (j.stale_suggestions || []).slice(0, 8)) { sg.sent = sg.sent || {}; sg.sent["audit:" + String(w).slice(0, 40)] = now; } await this.s.storage.put("sugg", sg);
     return { ok: true, corrections: good.length, dropped: (j.corrections || []).length - good.length, facts: facts.length }; }
   async tgAnswer(q, tg, force, dry) { const wantsNews = /خبر|اخبار|أخبار|عناوين|news|headline/i.test(q);
-    const day = cairoDay(Date.now()); const used = (await this.s.storage.get("tgq:" + day)) || 0; if (used >= 100) return "وصلت للحد اليومي للأسئلة (100). كمّل بكرة أو اسأل في الشات الرئيسي.";
+    const day = cairoDay(Date.now()); const used = (await this.s.storage.get("tgq:" + day)) || 0; /* no daily cap (removed at the user's request); the counter stays for stats only */
     await this.s.storage.put("tgq:" + day, used + 1); const ctx = {};
     for (const mk of ["crypto", "forex"]) { try { const st = await this.load(mk); const d = (await this.s.storage.get("dash:" + mk)) || {}; const sm = d.summary || {}; const n = st.news || {};
       ctx[mk] = { equity: sm.equity, balance: sm.balance, unrealized: sm.unrealized, trades: sm.trades, wins: sm.wins, winrate: sm.winrate, open_positions: sm.open_positions, paused: sm.paused, risk_guard: sm.guard,

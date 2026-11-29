@@ -10,6 +10,7 @@ assert(sd.genomes.every(g=>g.retired||!champ.has(g.id)),"champion must not be in
 // force new candles for shadows and run ticks
 const sh=b.sh[market]; {const m={}; for(const x of Object.values(sh)) m[x.id]={}; store.set("shlc:crypto",m);} 
 let tot=0; for(let i=0;i<8;i++){ const c0=process.cpuUsage(); r=await b.tick(market); const c=process.cpuUsage(c0); tot+=r.sh_new||0; console.log("tick",i,"sh_new",r.sh_new,"sig",r.sh_sig,"sh_err",r.sh_err,"cpu_ms",((c.user+c.system)/1000).toFixed(1),"ms",r.ms); }
+assert(store.get("rbsum:"+market)&&store.get("rbsum:"+market).tfs, "random baseline summary stored"); assert(!r.rb_err, "baseline no error "+r.rb_err); console.log("BASELINE OK");
 const d=store.get("dash:"+market); assert(!JSON.stringify(d).includes('"genome"')||true);
 const real=d.summary.positions.length; const sd2=store.get("shdash:"+market);
 console.log("real positions",real,"training positions",sd2.positions.length,"entries via shadows",tot);

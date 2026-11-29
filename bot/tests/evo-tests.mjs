@@ -1,4 +1,4 @@
-import {Bot,rankCands,tagLegacy,ownTrades} from "./worker.mjs"; import assert from "assert";
+import {Bot,rankCands,tagLegacy,ownTrades,holdH,holdCandles,ctrlOk} from "./worker.mjs"; import assert from "assert";
 const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v));
 const s={storage:{get:async k=>Array.isArray(k)?new Map(k.filter(x=>store.has(x)).map(x=>[x,clone(store.get(x))])):(store.has(k)?clone(store.get(k)):undefined),put:async(k,v)=>{ if(v===undefined&&typeof k==="object"){for(const [a,b] of Object.entries(k))store.set(a,clone(b));} else store.set(k,clone(v)); }}};
 const b=new Bot(s,{}); let r=await b.tick("crypto"); console.log("t0",JSON.stringify(r).slice(0,200));
@@ -34,3 +34,11 @@ const bb=b; { const st3=store.get("st:crypto"); const sh3=bb.sh.crypto; const tf
   const run=async(n,lastNeg)=>{ const st4=store.get("st:crypto"); st4.follows[tf]=champ; st4.accounts[tf].closed=[]; for(const id of cand) if(sh3[id]){ sh3[id].acct.closed=mkT(1,-1,false); sh3[id].dirty=true; } sh3[cand[0]].acct.closed=mkT(n,2,lastNeg); sh3[cand[0]].dirty=true; st4.meta.evo_at=0; store.set("st:crypto",st4); await bb.tick("crypto"); return store.get("st:crypto").follows[tf]; };
   assert.equal(await run(29,false),champ,"29 trades: no promotion"); assert.equal(await run(30,true),champ,"30 trades but recent degradation: no promotion"); assert.equal(await run(30,false),cand[0],"30 clean trades: promoted"); }
 console.log("HARDENING OK");
+
+// --- max hold in hours per timeframe; /queue key check
+assert.equal(holdH({tf:"5m",max_hold:96}),8); assert.equal(holdH({tf:"1h",max_hold:96}),96); assert.equal(holdH({tf:"1d",max_hold:96}),720,"legacy 1d (96 candles=2304h) clamps to the 1d max"); assert.equal(holdH({tf:"15m",max_hold_h:24,max_hold:999}),24); assert.equal(holdH({tf:"4h"}),144);
+assert.equal(holdCandles(48,"1h"),48); assert.equal(holdCandles(8,"5m"),96); assert.equal(holdCandles(720,"1d"),30);
+{ const st5=store.get("st:crypto"); const ok=Object.values(st5.genomes||{}).every(g=>!g.max_hold_h||[4,8,16,32,12,24,48,96,72,144,240,384,168,336,504,720,192].includes(g.max_hold_h)); assert(ok,"genome hours come from the per-timeframe lists");
+  const gp=st5.gpop.filter(g=>g.max_hold_h); assert(gp.length>0, "new genomes carry max_hold_h"); }
+assert(ctrlOk({headers:new Headers({"x-ctrl-key":"k".repeat(32)})},{CTRL_KEY:"k".repeat(32)})); assert(!ctrlOk({headers:new Headers()},{CTRL_KEY:"k".repeat(32)})); assert(!ctrlOk({headers:new Headers({"x-ctrl-key":"x"})},{CTRL_KEY:"k".repeat(32)})); assert(!ctrlOk({headers:new Headers({"x-ctrl-key":""})},{}));
+console.log("HOLD+QUEUE OK");

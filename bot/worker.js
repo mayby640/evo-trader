@@ -358,6 +358,10 @@ export class Bot {
     if (Object.keys(ent).length) await this.s.storage.put(ent);
     const ids = Object.keys(sh); if (!old || old.length !== ids.length) await this.s.storage.put("shidx:" + market, ids);
   }
+  async tgNotify(st, market, out) { const tg = await this.s.storage.get("tg"); if (!tg || !tg.chat_id || !this.env.TELEGRAM_BOT_TOKEN) return;
+    st.meta.tg_since = st.meta.tg_since || tg.since || iso(Date.now()); const al = buildAlerts(st, market, st.meta.tg_since); const evs = al.events.filter(e => e.severity === "alert" || TG_KINDS.has(e.kind)); if (!al.events.length) return;
+    const lastTs = al.events[al.events.length - 1].ts; if (evs.length) { const txt = evs.slice(0, 8).map(tgFormat).join("\n\n") + (evs.length > 8 ? "\n+" + (evs.length - 8) + " أحداث أخرى" : ""); const ok = await tgSend(this.env, tg.chat_id, txt); if (!ok) { out.tg = "send-failed"; return; } out.tg = "sent:" + evs.length; }
+    st.meta.tg_since = lastTs; st.dirty = true; }
   // self-development: once a day the LLM proposes ONE new tool (a pure plugin function). Nothing is applied here: scripts/selfdev.py gates it (scan, tests, walk-forward edge) before any merge.
   async selfdevProposal() {
     const day = cairoDay(Date.now()); const hit = await this.s.storage.get("selfdev:" + day); if (hit) return hit;
@@ -516,6 +520,7 @@ export class Bot {
         this.evo = (st.change_log || []).slice(-30); this.llm = (st.meta || {}).llm_note || null; this.nextEvo = ((st.meta || {}).evo_at || 0) + EVOLVE_MS;
         this.champs = st.follows || {}; this.promos = st.promotions || []; await this.s.storage.put("shdash:" + market, this.buildShDash(sh, qs, now, nowIso, market)); await this.saveSh(sh, market); { const m2 = {}; for (const s2 of Object.values(sh)) if (s2.lc) m2[s2.id] = s2.lc; const str = JSON.stringify(m2); if (str !== lcStr0) await this.s.storage.put("shlc:" + market, m2); }
       } catch (e) { out.sh_err = String(e).slice(0, 160); }
+      try { await this.tgNotify(st, market, out); } catch (e) { out.tg = "err"; }
       { st.plugin_off = st.plugin_off || []; for (const n of PLUGIN_OFF) if (!st.plugin_off.includes(n)) { st.plugin_off.push(n); st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "plugin_off", note: n + ": أخطاء تشغيل >= " + PLUGIN_MAX_ERR }]).slice(-100); st.dirty = true; out.plugin_off = (out.plugin_off || []).concat([n]); } }
       st.decisions = st.decisions.slice(-200); if (first && open) st.meta.initialised = true;
       st.meta.ticks++; st.meta.last_run = nowIso;
@@ -534,6 +539,10 @@ export class Bot {
     if (u.pathname === "/mark") { await this.s.storage.put("mark", { at: u.searchParams.get("at"), err: u.searchParams.get("err"), now: iso(Date.now()) }); return Response.json({}); }
     if (u.pathname === "/control") { const act = u.searchParams.get("action"), tf = u.searchParams.get("tf") || null; const sym = u.searchParams.get("symbol") || null; if (!["pause", "resume", "close"].includes(act) || !["crypto", "forex"].includes(market) || (act === "close" && (!tf || !sym || !/^[A-Za-z0-9=]{3,12}$/.test(sym)))) return Response.json({ error: "bad" }, { status: 400 });
       const q = (await this.s.storage.get("ctl:" + market)) || []; q.push({ action: act, tf, symbol: sym, at: iso(Date.now()) }); await this.s.storage.put("ctl:" + market, q.slice(-20)); return Response.json({ ok: true, queued: act, market, tf }); }
+    if (u.pathname === "/tg" && req.method === "POST") { const up = await req.json().catch(() => null); const m = up && up.message; if (!m || !m.chat || typeof m.text !== "string") return Response.json({ ok: true }); const tg = (await this.s.storage.get("tg")) || {}; const mm = m.text.match(/^\/start(?:@\w+)?\s+(\S+)/);
+      if (mm && !tg.chat_id && this.env.TG_PAIR && mm[1] === this.env.TG_PAIR) { await this.s.storage.put("tg", { chat_id: m.chat.id, paired_at: iso(Date.now()), since: iso(Date.now()) }); await tgSend(this.env, m.chat.id, "✅ تم الربط. هتوصلك هنا إشعارات: حظر/رفع، إغلاق قسري، حارس المخاطر، ترقية بطل، إيقاف/استئناف. كله ورقي."); }
+      else if (m.chat.id === tg.chat_id && /^\/status/.test(m.text)) { await tgSend(this.env, m.chat.id, "الوركر شغال (ورقي). آخر فحص: " + iso(Date.now())); }
+      return Response.json({ ok: true }); }
     if (u.pathname === "/selfdev") return Response.json(await this.selfdevProposal());
     if (u.pathname === "/alerts") { const st = await this.load(market); return Response.json(buildAlerts(st, market, u.searchParams.get("since") || "")); }
     if (u.pathname === "/dash") return Response.json(await this.s.storage.get("dash:" + market) || { missing: true });
@@ -554,6 +563,10 @@ function buildAlerts(st, market, since) { const ev = []; const add = (ts, kind, 
     else if (c.type === "evolution") for (const e of (c.events || [])) if (/ترقية/.test(e) || /إيقاف أداة/.test(e)) add(c.ts, /ترقية/.test(e) ? "promotion" : "plugin_off", "info", e.slice(0, 60), e); }
   for (const d of (st.decisions || [])) if (d.kind === "exit" && d.role === "champion") { const forced = ["news-guard", "llm-risk", "manual-close"].includes(d.reason); add(d.ts, forced ? "forced_close" : "trade_close", forced ? "alert" : "info", market + " " + d.tf + " " + d.symbol, d.reason + " pnl " + d.pnl + (d.why ? " | " + d.why : "")); }
   ev.sort((a, b) => a.ts < b.ts ? -1 : 1); const out = ev.slice(-100); return { market, now: iso(Date.now()), since, count: out.length, events: out, note: "paper only; times ISO UTC + Cairo; pass the last event ts (or now) as ?since=" }; }
+// ---------- Telegram notifier (token = Worker secret TELEGRAM_BOT_TOKEN; chat paired once via /start <code>; paper only) ----------
+const TG_KINDS = new Set(["promotion", "control"]);
+async function tgSend(env, chat, text) { if (!env.TELEGRAM_BOT_TOKEN || !chat) return false; try { const r = await fetch("https://api.telegram.org/bot" + env.TELEGRAM_BOT_TOKEN + "/sendMessage", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ chat_id: chat, text: String(text).slice(0, 3900), disable_web_page_preview: true }) }); return r.ok; } catch (e) { return false; } }
+function tgFormat(ev) { const icon = ev.kind === "forced_close" ? "🔴" : ev.kind === "llm_block" || ev.kind === "news_block" ? "⛔" : ev.kind === "risk_guard" ? "🛡" : ev.kind === "promotion" ? "🏆" : ev.kind === "plugin_off" ? "🧩" : "ℹ️"; return icon + " [" + (ev.market === "forex" ? "فوركس" : "كريبتو") + "] " + ev.kind + ": " + ev.reason + "\n" + ev.ts_cairo + " (ورقي)"; }
 const CORS = { "access-control-allow-origin": "*", "cache-control": "no-store" };
 export default {
   async scheduled(event, env, ctx) { const stub = env.BOT.get(env.BOT.idFromName("main")); ctx.waitUntil((async () => { try { await stub.fetch("https://do/mark?at=" + Date.now()); await Promise.all([stub.fetch("https://do/tick?market=crypto"), stub.fetch("https://do/tick?market=forex")]); } catch (e) { await stub.fetch("https://do/mark?err=" + encodeURIComponent(String(e))); } })()); },
@@ -561,6 +574,8 @@ export default {
     const u = new URL(req.url); const stub = env.BOT.get(env.BOT.idFromName("main"));
     if (u.pathname === "/state") { const r = await stub.fetch("https://do/state?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { status: r.status, headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/shadow") { const r = await stub.fetch("https://do/shadow?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json", "cache-control": "no-store" } }); }
+    if (u.pathname === "/tg" && req.method === "POST") { const k = req.headers.get("x-telegram-bot-api-secret-token") || ""; const want = env.TG_HOOK_SECRET || ""; let diff = k.length === want.length && want.length > 16 ? 0 : 1; for (let i = 0; i < Math.max(k.length, want.length); i++) diff |= (k.charCodeAt(i) || 0) ^ (want.charCodeAt(i) || 0); if (diff) return new Response("forbidden", { status: 403 });
+      const r = await stub.fetch("https://do/tg?market=crypto", { method: "POST", body: await req.text() }); return new Response(r.body, { status: 200 }); }
     if (u.pathname === "/selfdev/proposal") { const r = await stub.fetch("https://do/selfdev?market=crypto"); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/alerts") { const since = u.searchParams.get("since") || ""; const rs = await Promise.all(["crypto", "forex"].map(async m => (await stub.fetch("https://do/alerts?market=" + m + "&since=" + encodeURIComponent(since))).json())); const events = rs.flatMap(x => x.events).sort((a, b) => a.ts < b.ts ? -1 : 1); return new Response(JSON.stringify({ now: iso(Date.now()), since, count: events.length, events, note: rs[0].note }), { headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/dash") { const r = await stub.fetch("https://do/dash?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }

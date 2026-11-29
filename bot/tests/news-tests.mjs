@@ -74,3 +74,16 @@ let c=await llmChat({GROQ_API_KEY:"k",GEMINI_API_KEY:"g"},"p",50); assert.equal(
 calls.length=0; c=await llmChat({},"p",50).catch(e=>e); assert(String(c).includes("all providers failed")); assert.equal(calls.length,0);
 c=await llmChat({AI:{run:async()=>({response:"hi"})}},"p",50); assert.equal(c.provider,"workers-ai");
 console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
+
+// telegram notifier: pairing with a code, alerts pushed once, token never stored
+{ const sent=[]; const rf=globalThis.fetch; globalThis.fetch=async(u,o)=>{ if(String(u).startsWith("https://api.telegram.org/")){ sent.push({u:String(u),body:JSON.parse(o.body)}); return new Response("{}",{status:200}); } return rf(u,o); };
+  const store2=new Map(); const cl=v=>JSON.parse(JSON.stringify(v)); const s2={storage:{get:async k=>store2.has(k)?cl(store2.get(k)):undefined,put:async(k,v)=>{ if(typeof k==="object"&&v===undefined){for(const [x,y] of Object.entries(k))store2.set(x,cl(y));} else store2.set(k,cl(v)); },delete:async k=>store2.delete(k)}};
+  const env2={TELEGRAM_BOT_TOKEN:"123:TESTTOKEN",TG_PAIR:"pair123"}; const t=new Bot(s2,env2); t.noAssess=true; await t.tick("crypto");
+  const hook=(text,chat=777)=>t.fetch(new Request("https://do/tg?market=crypto",{method:"POST",body:JSON.stringify({message:{chat:{id:chat},text}})}));
+  await hook("/start wrong"); assert.equal(sent.length,0); assert(!store2.get("tg"));
+  await hook("/start pair123"); assert.equal(store2.get("tg").chat_id,777); assert.equal(sent.length,1); assert(sent[0].u.includes("123:TESTTOKEN")); assert.equal(sent[0].body.chat_id,777);
+  await hook("/start pair123",999); assert.equal(store2.get("tg").chat_id,777); // second pairing refused
+  sent.length=0; const stc=store2.get("st:crypto"); stc.change_log.push({ts:new Date(Date.now()+1000).toISOString(),type:"llm_block",note:"DOTUSDT: تقلب"},{ts:new Date(Date.now()+1500).toISOString(),type:"evolution",events:["ترقية g-1 إلى البطل على 1h بدل g-0"]}); store2.set("st:crypto",stc);
+  let rr=await t.tick("crypto"); assert.equal(sent.length,1); assert(sent[0].body.text.includes("DOTUSDT")&&sent[0].body.text.includes("ورقي")&&sent[0].body.text.includes("ترقية")); assert(!JSON.stringify(store2.get("st:crypto")).includes("TESTTOKEN"));
+  rr=await t.tick("crypto"); assert.equal(sent.length,1); // no repeat
+  console.log("TELEGRAM OK"); globalThis.fetch=rf; }

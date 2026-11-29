@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: "30 7 * * *"
   workflow_dispatch:
+    inputs:
+      req_id:
+        description: owner request id from the Telegram queue (optional)
+        required: false
+        default: ""
 permissions:
   contents: write
 concurrency:
@@ -22,4 +27,6 @@ jobs:
         with:
           python-version: "3.12"
       - name: propose, gate, merge only if everything passes
+        env:
+          REQ_ID: ${{ github.event.inputs.req_id }}
         run: python3 scripts/selfdev.py

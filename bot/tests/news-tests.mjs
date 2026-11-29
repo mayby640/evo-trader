@@ -89,9 +89,20 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   // free text from the paired chat is answered read-only by the LLM; strangers are ignored; slash-commands never reach it
   sent.length=0; const seenP=[]; t.env.AI=undefined; const rf2=globalThis.fetch; globalThis.fetch=async(u,o)=>{ if(String(u).startsWith("https://api.telegram.org/")){ sent.push({body:JSON.parse(o.body)}); return new Response("{}",{status:200}); } if(String(u).includes("generativelanguage")){ seenP.push(JSON.parse(o.body).messages[0].content); return new Response(JSON.stringify({choices:[{message:{content:"الوضع هادي"}}]}),{status:200}); } return rf2(u,o); }; t.env.GEMINI_API_KEY="g";
   await hook("قولي اخر الاخبار",555); assert.equal(sent.length,0); assert.equal(seenP.length,0);
-  await hook("قولي اخر الاخبار"); assert.equal(sent.length,1); assert.equal(sent[0].body.text,"الوضع هادي"); assert(seenP[0].includes("STATE:")&&seenP[0].includes("PAPER")&&seenP[0].includes("QUESTION: قولي اخر الاخبار"));
+  await hook("قولي اخر الاخبار"); assert.equal(sent.length,1); assert.equal(sent[0].body.text,"الوضع هادي"); assert(seenP[0].includes("STATE:")&&seenP[0].includes("PAPER")&&seenP[0].includes("OWNER MESSAGE: قولي اخر الاخبار"));
   await hook("/random"); assert.equal(seenP.length,1); globalThis.fetch=rf2;
   // suggestions: sent to the paired chat, rate limited (2h gap, 3/day, same key once per 24h)
   sent.length=0; assert.equal(await t.suggest("k1","اقتراح تجريبي طويل كفاية"),true); assert(sent[0].body.text.includes("نفذ")&&sent[0].body.text.includes("اقتراح")); assert.equal(await t.suggest("k2","تاني"),false); assert.equal(sent.length,1);
   const sg0=store2.get("sugg"); sg0.last=0; store2.set("sugg",sg0); assert.equal(await t.suggest("k1","نفس المفتاح"),false); assert.equal(await t.suggest("k3","مختلف"),true); assert.equal(sent.length,2);
+  // command channel: change -> plan (pending) -> نفذ applies/queues; out-of-scope refused and recorded; stranger never approves
+  const gem=(obj)=>{ globalThis.fetch=async(u,o)=>{ if(String(u).startsWith("https://api.telegram.org/")){ sent.push({body:JSON.parse(o.body)}); return new Response("{}",{status:200}); } if(String(u).includes("generativelanguage")) return new Response(JSON.stringify({choices:[{message:{content:typeof obj==="string"?obj:JSON.stringify(obj)}}]}),{status:200}); return rf2(u,o); }; };
+  gem({intent:"change",kind:"setting",key:"assess_every_min",value:20,text_ar:"هغير تكرار التقييم لـ20 دقيقة. قول نفذ."}); sent.length=0; await hook("خلي التقييم كل 20 دقيقة"); assert(sent[0].body.text.includes("نفذ")); assert.equal(store2.get("tg").pending.kind,"setting");
+  await hook("نفذ",555); assert.equal(store2.get("cfg"),undefined); sent.length=0; await hook("نفذ"); assert.equal(store2.get("cfg").assess_every_min,20); assert(sent[0].body.text.includes("اتنفذ")); assert(store2.get("st:crypto").change_log.some(c=>c.type==="setting")); assert(!store2.get("tg").pending);
+  sent.length=0; await hook("نفذ"); assert(sent[0].body.text.includes("مفيش خطة"));
+  gem({intent:"change",kind:"setting",key:"assess_every_min",value:1,text_ar:"x"}); sent.length=0; await hook("خليه كل دقيقة"); assert(!store2.get("tg").pending); assert(sent[0].body.text.includes("برا الحدود"));
+  gem({intent:"change",kind:"setting",key:"guard_drawdown_pct",value:15,text_ar:"plan"}); await hook("خلي حد الهبوط 15%"); await hook("نفذ"); assert.equal(store2.get("cfg").guard_drawdown_pct,15);
+  gem({intent:"change",kind:"plugin",brief:"A volatility squeeze breakout tool using bollinger width and volume",text_ar:"plan"}); await hook("ضيف أداة squeeze"); await hook("نفذ"); const qq=store2.get("squeue"); assert.equal(qq.length,1); assert.equal(qq[0].kind,"plugin"); assert.equal(qq[0].status,"approved");
+  gem({intent:"change",kind:"code",brief:"Add a weekly summary field to the dashboard header",text_ar:"plan"}); await hook("ضيف ملخص أسبوعي"); await hook("نفذ"); assert.equal(store2.get("squeue").length,2); assert.equal(store2.get("squeue")[1].kind,"code");
+  gem({intent:"out_of_scope",text_ar:"مش هنفذ: أوامر حقيقية"}); sent.length=0; await hook("اشتري بيتكوين حقيقي"); assert(sent[0].body.text.includes("مش هنفذ")); assert.equal(store2.get("requests").length,1); assert(!store2.get("tg").pending);
+  globalThis.fetch=rf2;
   console.log("TELEGRAM OK"); globalThis.fetch=rf; }

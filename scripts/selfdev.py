@@ -17,6 +17,11 @@ def sh(cmd, check=False):
 
 def main():
     day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    req_id = os.environ.get("REQ_ID", "").strip()
+    if req_id:
+        if not re.match(r"^[a-z0-9]{1,16}$", req_id):
+            return print("bad REQ_ID")
+        day = day + "-" + req_id
     os.makedirs("reports", exist_ok=True)
     rep = {"day": day, "steps": {}}
     def finish(status, why=""):
@@ -24,7 +29,7 @@ def main():
         open(os.path.join(ROOT, "reports", "selfdev-%s.json" % day), "w").write(json.dumps(rep, ensure_ascii=False, indent=1))
         print(status, why)
     try:
-        req = urllib.request.Request(W + "/selfdev/proposal", headers={"User-Agent": "evo-selfdev"})
+        req = urllib.request.Request(W + "/selfdev/proposal" + ("?req=" + req_id if req_id else ""), headers={"User-Agent": "evo-selfdev"})
         prop = json.load(urllib.request.urlopen(req, timeout=120))
     except Exception as e:
         return finish("no-proposal", "fetch failed: %s" % str(e)[:120])

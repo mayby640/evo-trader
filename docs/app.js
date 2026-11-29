@@ -154,6 +154,15 @@ function pnlPct(u, qty) {
 
 const CAIRO_FMT = new Intl.DateTimeFormat("en-GB", {timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23"});
 // stored data stays UTC; display is always Cairo time
+function srcTable(n) {
+  const rows = (n.sources || []).map(x => `<tr><td dir="ltr">${esc(x.src)}</td><td>${x.n}</td><td>${x.n ? x.moved_pct + "%" : "—"}</td><td>${x.acc_pct != null ? x.acc_pct + "% (" + x.dir_n + ")" : "—"}</td><td>${x.duels_w}/${x.duels_l}</td><td><b>${x.w}</b></td></tr>`).join("");
+  const trows = (n.types || []).map(x => `<tr><td>${({hack:"هاك",regulation:"قانون وتنظيم",listing:"إدراج",macro:"بيانات اقتصادية",general:"كلام عام"})[x.k] || esc(x.k)}</td><td>${x.n}</td><td>${x.n ? x.moved_pct + "%" : "—"}</td><td>${x.acc_pct != null ? x.acc_pct + "% (" + x.dir_n + ")" : "—"}</td><td><b>${x.w}</b></td></tr>`).join("");
+  const rec = (n.impact_recent || []).slice(0, 4).map(i => `<li dir="auto">${esc(i.src)} · ${esc((i.t || "").slice(0, 70))} · ${Object.entries(i.s || {}).map(([k, v]) => k.replace("USDT", "").replace("=X", "") + " " + v).join(" ") || "بدون رمز"} → حركة ${Object.values(i.ret || {}).join("/")}% · أثر ${i.impact} ${i.ok === true ? "✓ اتجاه صح" : i.ok === false ? "✗ اتجاه غلط" : ""}</li>`).join("");
+  return `<div class="dim" style="font-size:12px;margin-top:6px">مصادر الأخبار (قياس أثرها على السعر بعد ساعة، الوزن 0.3 لحد 10 عينات ثم يزيد بالدليل، 0 = متجاهَل): مسجّل ${n.impact_total || 0} خبر، ${n.impact_pending || 0} لسه بيتقاس</div>
+  ${rows ? `<table style="font-size:12px;width:100%"><tr class="dim"><th>المصدر</th><th>عينات</th><th>حرّك السعر</th><th>اتجاه صح</th><th>مواجهات</th><th>الوزن</th></tr>${rows}</table>` : ""}
+  ${trows ? `<table style="font-size:12px;width:100%"><tr class="dim"><th>نوع الخبر</th><th>عينات</th><th>حرّك السعر</th><th>اتجاه صح</th><th>الوزن</th></tr>${trows}</table>` : ""}
+  ${rec ? `<ul class="dim" style="font-size:12px;margin:4px 0 0;padding-inline-start:18px">${rec}</ul>` : ""}`;
+}
 function assessBox(n) {
   if (!n) return "";
   const a = n.assess;
@@ -165,7 +174,9 @@ function assessBox(n) {
     <span class="pill ${a.ok ? "on" : "off"}">${a.ok ? "شغال" : "فشل آخر تقييم"}</span>
     <div style="font-size:13px;margin-top:4px">${esc(a.view || "—")}</div>
     <div class="dim" style="font-size:12px;margin-top:4px">آخر تقييم من ${mins} دقيقة · المصدر ${esc(a.provider || "?")} · شاف ${a.seen != null ? a.seen : "?"} رمز${a.blind && a.blind.length ? " · مش شايف: " + esc(a.blind.join("، ")) : ""}</div>
+    <div class="dim" style="font-size:12px">مزاج الأخبار (تقييم الـLLM لكل رمز، مؤشر واحد جوه الجينومات جنب الفنّي): ${n.mood_n ? (n.mood && n.mood.length ? n.mood.map(m => esc(m.symbol.replace("USDT", "").replace("=X", "")) + " " + (m.score > 0 ? "+" : "") + m.score).join(" · ") : "كل الرموز 0 (مفيش خبر مؤثر)") : "لسه ما اتحسبش"}</div>
     <div class="dim" style="font-size:12px">مكالمات اليوم ${n.ai_calls_today != null ? n.ai_calls_today : "?"} من ${n.cap || 300}${prov ? " · " + esc(prov) : ""}</div>
+    ${srcTable(n)}
     ${logs ? `<ul class="dim" style="font-size:12px;margin:4px 0 0;padding-inline-start:18px">${logs}</ul>` : ""}
   </div>`;
 }

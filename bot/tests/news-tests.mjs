@@ -70,6 +70,22 @@ let bad=await b.fetch(new Request("https://do/control?market=crypto&action=close
   st.news.blocks={}; store.set("st:crypto",st); reset(); ask('{"symbols":[{"s":"BTC","action":"block","risk":"high","close":true,"reason_ar":"اختراق"}],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(nOpen(),0); assert(Object.values(st.accounts).flatMap(a=>a.closed).some(t=>t.reason==="llm-risk"));
   // whole-market block, invalid symbol ignored
   reset(); ask('{"symbols":[{"s":"FAKE","action":"block","risk":"high","close":true}],"market":{"action":"block","reason_ar":"صدمة"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto"); assert(newsBlocked(st,"SOLUSDT",Date.now())&&!st.news.blocks.FAKE);
+  // news-mood exit: only a strong (<= -0.7) opposite mood on TWO consecutive assessments closes an open position
+  { const mkPos=id=>({id,symbol:"BTCUSDT",side:1,entry:60000,entry_mid:60000,qty_usd:100,stop:1,target:999999,opened:new Date().toISOString(),trail:false,best:60000,max_hold:999,market:"crypto",tools:[]});
+    const cnt=()=>Object.values(store.get("st:crypto").accounts).flatMap(a=>a.positions).filter(p=>p.symbol==="BTCUSDT").length; const mood=v=>'{"symbols":[],"market":{"action":"hold"},"view_ar":"x","mood":{"BTC":'+v+'}}';
+    st=store.get("st:crypto"); st.news.blocks={}; st.news.mood={}; st.accounts["15m"].positions.push(mkPos("m1")); store.set("st:crypto",st); const n0=cnt();
+    reset(); ask(mood(-0.5)); await b.tick("crypto"); reset(); ask(mood(-0.5)); await b.tick("crypto"); assert.equal(cnt(),n0,"-0.5 twice is below the exit bar");
+    reset(); ask(mood(-0.8)); await b.tick("crypto"); assert.equal(cnt(),n0,"one strong reading alone does not close"); 
+    reset(); ask(mood(-0.8)); r=await b.tick("crypto"); assert.equal(cnt(),0,"second consecutive strong opposite mood closes"); st=store.get("st:crypto"); assert(st.decisions.some(d=>d.reason==="news-conflict"&&d.kind==="exit"));
+    st.accounts["15m"].positions.push({...mkPos("m2"),side:-1,stop:9999999,target:1}); store.set("st:crypto",st); const n1=cnt(); reset(); ask(mood(-0.9)); await b.tick("crypto"); reset(); ask(mood(-0.9)); await b.tick("crypto"); assert.equal(cnt(),n1,"bearish mood never closes a short");
+    st=store.get("st:crypto"); st.accounts["15m"].positions=st.accounts["15m"].positions.filter(p=>p.id!=="m2"); st.news.mood={}; store.set("st:crypto",st); }
+  // news impact learning: scored headline is logged with price at that moment, measured 60 min later, source stats update, weight shrinks toward small prior
+  { st=store.get("st:crypto"); st.news.blocks={}; st.news.mood={}; store.set("st:crypto",st); store.delete("nimp:crypto");
+    mockXml=mk("Bitcoin ETF inflows surge to record, SEC signals approval"); reset(); const idx=Math.min(15,((store.get("st:crypto").news.recent||[]).length)+1);
+    ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"x","items":[{"i":'+idx+',"s":{"BTC":0.7}}]}'); r=await b.tick("crypto"); let imp=store.get("nimp:crypto"); assert(imp&&imp.items.length>=1,"item logged"); const it=imp.items.find(x=>x.s&&x.s.BTCUSDT===0.7); assert(it&&it.p0.BTCUSDT>0&&it.src&&it.src.includes("co")&&!it.done,"scored item logged with price and source: "+JSON.stringify(imp.items.map(x=>x.s)));
+    assert(store.get("st:crypto").news.mood.BTCUSDT&&store.get("st:crypto").news.mood.BTCUSDT.s>0&&store.get("st:crypto").news.mood.BTCUSDT.s<=0.7*0.31*0.71+0.001,"single source, unmeasured: prior weight 0.3 and x0.7 single-source dampening");
+    it.due=Date.now()-1000; it.p0.BTCUSDT=it.p0.BTCUSDT/1.02; store.set("nimp:crypto",imp); mockXml="<rss><channel></channel></rss>"; reset(); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"x","items":[]}'); r=await b.tick("crypto"); imp=store.get("nimp:crypto"); const rec=imp.src[it.src]; assert(rec&&rec.n===1&&rec.dir_n===1&&rec.dir_ok===1&&rec.moved_n===1,"measured: "+JSON.stringify(rec));
+    const sm=store.get("st:crypto").news.src_summary.find(x=>x.src===it.src); assert(sm&&sm.n===1&&sm.acc_pct===100&&sm.w===0.3,"1 sample keeps prior weight"); assert(store.get("st:crypto").news.impact_recent.length>=1&&store.get("st:crypto").news.impact_recent[0].ok===true); }
   // daily cap shared
   reset(); st=store.get("st:crypto"); st.news.ai_calls=300; store.set("st:crypto",st); const c0=aiCalls; r=await b.tick("crypto"); assert.equal(r.news.assess,"daily-cap"); assert.equal(aiCalls,c0);
   b.noAssess=true; }

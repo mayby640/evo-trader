@@ -1,7 +1,7 @@
 #!/bin/sh
 # offline tests: expose worker internals as a module, then run every suite
 cd "$(dirname "$0")" || exit 1
-sed 's/^function \(signal\|curAtr\|watch\|posId\|resample4h\|heldCandles\|marketOpen\|fxSwapUsd\|rolloversCrossed\|fxEntryFill\|fxExitFill\|guardEval\|cairoDay\|parseAiAlerts\|parseAiClear\|parseAssess\|parseRss\|newsBlocked\|newsSymbols\|llmChat\|rankCands\|holdH\|holdCandles\|ctrlOk\|tagLegacy\|ownTrades\|fitness\)(/export function \1(/; s/^async function fxKlines(/export async function fxKlines(/; s/^async function llmChat(/export async function llmChat(/' ../worker.js > worker.mjs
+sed 's/^function \(signal\|curAtr\|watch\|posId\|resample4h\|heldCandles\|marketOpen\|fxSwapUsd\|rolloversCrossed\|fxEntryFill\|fxExitFill\|guardEval\|vote\|moodOf\|newsAdj\|srcWeight\|cairoDay\|parseAiAlerts\|parseAiClear\|parseAssess\|parseRss\|newsBlocked\|newsSymbols\|llmChat\|rankCands\|holdH\|holdCandles\|ctrlOk\|tagLegacy\|ownTrades\|fitness\)(/export function \1(/; s/^async function fxKlines(/export async function fxKlines(/; s/^async function llmChat(/export async function llmChat(/' ../worker.js > worker.mjs
 # fx-tests.mjs compares against Python reference values stored in the v1-archive tag; run it from a checkout of that tag
-for t in tests daily-tests burst-tests shadow-tests evo-tests guard-tests news-tests restore-tests plugin-tests; do node $t.mjs || exit 1; done
+for t in tests mood-tests daily-tests burst-tests shadow-tests evo-tests guard-tests news-tests restore-tests plugin-tests; do node $t.mjs || exit 1; done
 rm -f worker.mjs

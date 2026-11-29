@@ -93,8 +93,8 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   await hook("قولي اخر الاخبار"); assert.equal(sent.length,1); assert.equal(sent[0].body.text,"الوضع هادي"); assert(seenP[0].includes("STATE:")&&seenP[0].includes("PAPER")&&seenP[0].includes("OWNER MESSAGE: قولي اخر الاخبار"));
   await hook("/random"); assert.equal(seenP.length,1); globalThis.fetch=rf2;
   // suggestions: sent to the paired chat, rate limited (2h gap, 3/day, same key once per 24h)
-  sent.length=0; assert.equal(await t.suggest("k1","اقتراح تجريبي طويل كفاية"),true); assert(sent[0].body.text.includes("نفذ")&&sent[0].body.text.includes("اقتراح")); assert.equal(await t.suggest("k2","تاني"),false); assert.equal(sent.length,1);
-  const sg0=store2.get("sugg"); sg0.last=0; store2.set("sugg",sg0); assert.equal(await t.suggest("k1","نفس المفتاح"),false); assert.equal(await t.suggest("k3","مختلف"),true); assert.equal(sent.length,2);
+  globalThis.fetch=async(u,o)=>String(u).includes("generativelanguage")?Response.json({choices:[{message:{content:"{\"dup\":false}"}}]}):rf2(u,o); sent.length=0; assert.equal(await t.suggest("k1","اقتراح تجريبي طويل كفاية"),true); assert(sent[0].body.text.includes("نفذ")&&sent[0].body.text.includes("اقتراح")); assert.equal(await t.suggest("k2","تاني"),false); assert.equal(sent.length,1); globalThis.fetch=rf2;
+  const sg0=store2.get("sugg"); sg0.last=0; store2.set("sugg",sg0); assert.equal(await t.suggest("k1","نفس المفتاح"),false); globalThis.fetch=async(u,o)=>String(u).includes("generativelanguage")?Response.json({choices:[{message:{content:"{\"dup\":false}"}}]}):rf2(u,o); assert.equal(await t.suggest("k3","مختلف"),true); assert.equal(sent.length,2); globalThis.fetch=rf2;
   // command channel: change -> plan (pending) -> نفذ applies/queues; out-of-scope refused and recorded; stranger never approves
   const gem=(obj)=>{ globalThis.fetch=async(u,o)=>{ if(String(u).startsWith("https://api.telegram.org/")){ sent.push({body:JSON.parse(o.body)}); return new Response("{}",{status:200}); } if(String(u).includes("generativelanguage")) return new Response(JSON.stringify({choices:[{message:{content:typeof obj==="string"?obj:JSON.stringify(obj)}}]}),{status:200}); return rf2(u,o); }; };
   gem({intent:"change",kind:"setting",key:"assess_every_min",value:20,text_ar:"هغير تكرار التقييم لـ20 دقيقة. قول نفذ."}); sent.length=0; await hook("خلي التقييم كل 20 دقيقة"); assert(sent[0].body.text.includes("نفذ")); assert.equal(store2.get("tg").pending.kind,"setting");
@@ -125,6 +125,14 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
     const m=store2.get("tgmem"); for(let i=0;i<60;i++) m.log.push({ts:"x",role:"owner",t:"msg"+i}); store2.set("tgmem",m);
     globalThis.fetch=async(u,o)=>{ if(String(u).includes("generativelanguage")) return Response.json({choices:[{message:{content:"ملخص: ناقش الاعدادات وطلب خطة. ".repeat(4)}}]}); return real(u,o); };
     await hook("رسالة اخيرة"); assert(store2.get("tgmem").summary.length>40, "summary rolled"); globalThis.fetch=real; }
+  // archive search + suggestion dedupe
+  { const real=globalThis.fetch; for(let i=0;i<3;i++) await t.archAdd("owner","ملاحظة قديمة رقم "+i+" بخصوص استراتيجية الاسكالبينج على الدقيقة"); await t.archAdd("owner","عايز استراتيجية سكالبينج الماكد القديمة");
+    const hit=await t.archSearch("فاكر استراتيجية الاسكالبينج اللي طلبتها",[]); assert(hit.length>=1, "archive retrieval");
+    let calls=0; globalThis.fetch=async(u,o)=>{ if(String(u).includes("generativelanguage")){ calls++; return Response.json({choices:[{message:{content:JSON.stringify({dup:true,why:"موجود"})}}]}); } return real(u,o); };
+    { const s9=store2.get("sugg"); s9.last=0; s9.n=0; store2.set("sugg",s9); } const r1=await t.suggest("k-dup","ضيف حارس مخاطر للخسارة اليومية"); assert.equal(r1,false); assert(calls>=1); assert((store2.get("sugg").dropped||[]).length>=1,"dropped logged");
+    globalThis.fetch=async(u,o)=>{ if(String(u).includes("generativelanguage")) return Response.json({choices:[{message:{content:JSON.stringify({dup:false,why:"جديد"})}}]}); return real(u,o); };
+    const sg0=store2.get("sugg"); sg0.last=0; sg0.n=0; store2.set("sugg",sg0); const r2=await t.suggest("k-new","اقتراح جديد فعلا"); assert.equal(r2,true);
+    globalThis.fetch=real; }
   // voice: transcribed via Groq, never counts as approval
   gem({intent:"change",kind:"setting",key:"ai_cap",value:200,text_ar:"plan نفذ؟"}); await hook("زود الحد لـ200"); sent.length=0;
   { const real=globalThis.fetch; globalThis.fetch=async(u,o)=>{ u=String(u); if(u.includes("/getFile")) return Response.json({ok:true,result:{file_path:"v/1.oga"}}); if(u.includes("/file/bot")) return new Response(new Uint8Array([1,2,3])); if(u.includes("audio/transcriptions")) return Response.json({text:"نفذ"}); return real(u,o); };

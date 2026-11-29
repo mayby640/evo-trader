@@ -67,7 +67,8 @@ async function backupSnapshot(env) {
   let sha; const g = await fetch(api, {headers: h}); if (g.status === 200) sha = (await g.json()).sha;
   const put = await fetch(api, {method: "PUT", headers: Object.assign({"content-type": "application/json"}, h), body: JSON.stringify({message: "state snapshot " + day + " (" + id + ")", content: btoa(bin), sha})});
   if (put.status !== 200 && put.status !== 201) return {ok: false, err: "github " + put.status};
-  return {ok: true, path, snapshot: id, gz_bytes: bytes.length};
+  const pj = await put.json(); const rg = await fetch(pj.content.download_url || api, {headers: h}); const back = new Uint8Array(await rg.arrayBuffer()); let same = back.length === bytes.length; for (let i = 0; same && i < bytes.length; i++) if (back[i] !== bytes[i]) same = false;
+  return {ok: true, path, snapshot: id, gz_bytes: bytes.length, github_size: pj.content.size, url: pj.content.html_url, readback_identical: same};
 }
 
 export default {

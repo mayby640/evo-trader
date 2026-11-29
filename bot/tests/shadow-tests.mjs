@@ -11,6 +11,15 @@ assert(sd.genomes.every(g=>g.retired||!champ.has(g.id)),"champion must not be in
 const sh=b.sh[market]; {const m={}; for(const x of Object.values(sh)) m[x.id]={}; store.set("shlc:crypto",m);} 
 let tot=0; for(let i=0;i<8;i++){ const c0=process.cpuUsage(); r=await b.tick(market); const c=process.cpuUsage(c0); tot+=r.sh_new||0; console.log("tick",i,"sh_new",r.sh_new,"sig",r.sh_sig,"sh_err",r.sh_err,"cpu_ms",((c.user+c.system)/1000).toFixed(1),"ms",r.ms); }
 assert(store.get("rbsum:"+market)&&store.get("rbsum:"+market).tfs, "random baseline summary stored"); assert(!r.rb_err, "baseline no error "+r.rb_err); console.log("BASELINE OK");
+{ // counterfactual: net of fees/spread, real stop/target
+  const st={meta:{},dirty:false}; const T0=Date.parse("2026-11-29T05:00:00Z"); const iso=x=>new Date(x).toISOString(); store.delete("nblk:"+market);
+  const hy={e:100.05,sl:98,tp:103,fee:0.001,h:4}; const item=(sym,f)=>({ts:iso(T0),tf:"1h",sym,side:1,f,p0:100,hyp:hy});
+  await b.blockLog(market,st,{},T0,iso(T0),[item("AAAUSDT","news"),item("BBBUSDT","news"),item("CCCUSDT","mood")]);
+  await b.blockLog(market,st,{AAAUSDT:{mid:103.5,bid:103.4,ask:103.6},BBBUSDT:{mid:97,bid:96.9,ask:97.1},CCCUSDT:{mid:100.5,bid:100.4,ask:100.6}},T0+60000,iso(T0+60000),[]);
+  const L=store.get("nblk:"+market); const a=L.items.find(x=>x.sym==="AAAUSDT"), bb=L.items.find(x=>x.sym==="BBBUSDT"), c=L.items.find(x=>x.sym==="CCCUSDT");
+  assert(a.done&&a.why==="target"&&a.cf>2.5&&a.cf<3.1,"target hit counts the gain net of fees "+a.cf); assert(bb.done&&bb.why==="stop"&&bb.cf<-2.5,"stop hit counts the loss "+bb.cf); assert(!c.done,"still open before the horizon");
+  await b.blockLog(market,st,{CCCUSDT:{mid:100.5,bid:100.4,ask:100.6}},T0+4*3600000+1000,iso(T0+4*3600000),[]); const c2=store.get("nblk:"+market).items.find(x=>x.sym==="CCCUSDT"); assert(c2.done&&c2.why==="timeout"&&c2.cf<0.5,"timeout mark-out pays fees "+c2.cf);
+  assert(st.meta.filt.find(x=>x.f==="news").n===2&&st.meta.filt.find(x=>x.f==="news").net===true); console.log("CF OK"); }
 const d=store.get("dash:"+market); assert(!JSON.stringify(d).includes('"genome"')||true);
 const real=d.summary.positions.length; const sd2=store.get("shdash:"+market);
 console.log("real positions",real,"training positions",sd2.positions.length,"entries via shadows",tot);

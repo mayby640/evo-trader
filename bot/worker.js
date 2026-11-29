@@ -276,6 +276,8 @@ function closePos(acct, pos, q, reason, nowIso) {
   acct.positions = acct.positions.filter(p => p !== pos);
   return rec;
 }
+// hypothetical trade for a blocked signal: same fill model, fees, stop, target and hold as a real entry would have had
+function hypPos(g, side, q, atr, market) { const fill = entryFillM(market, q.sym || "", side, q); return { e: rnd(fill, 8), sl: rnd(fill - side * g.stop_atr * atr, 8), tp: rnd(fill + side * g.target_atr * atr, 8), fee: market === "forex" ? 0 : FEE, h: Math.min(12, Math.max(1, holdH(g))) }; }
 function posId(g, sym, nowIso) { return g.id + "-" + sym + "-" + nowIso.replace(/:/g, "").slice(0, 15); }
 function heldCandles(pos, tf, now) { const ms = TF_MS[tf]; const om = Date.parse(pos.opened); const total = Math.floor(now / ms) - Math.floor(om / ms);
   if ((pos.market || (/=X$/.test(pos.symbol) ? "forex" : "crypto")) !== "forex") return total;
@@ -602,10 +604,15 @@ export class Bot {
     if (dirty) await this.s.storage.put("rb:" + market, rb); await this.s.storage.put("rbsum:" + market, { ts: nowIso, tfs: sum, note: "ورقي. نفس العمولة والستوب والهدف، اتجاه ودخول عشوائيين" });
   }
   async blockLog(market, st, qs, now, nowIso, blkNew) {
-    const key = "nblk:" + market; const L = (await this.s.storage.get(key)) || { items: [], stat: {} }; let ch = false;
-    for (const it of L.items) { if (it.done || now < it.due) continue; it.done = true; ch = true; if (now - it.due > 3 * 3600000) { it.expired = true; continue; } const q = qs[it.sym]; if (!q || q.stale) { it.expired = true; continue; } it.cf = rnd(it.side * (q.mid / it.p0 - 1) * 100, 3); const t = L.stat[it.f] = L.stat[it.f] || { n: 0, sum: 0, neg: 0 }; t.n++; t.sum = rnd(t.sum + it.cf, 3); if (it.cf < 0) t.neg++; }
-    for (const b of blkNew) { L.items.push(Object.assign({}, b, { due: now + 3600000, done: false })); ch = true; }
-    if (ch) { L.items = L.items.filter(x => !x.done || now - Date.parse(x.ts) < 24 * 3600000).slice(-300); await this.s.storage.put(key, L); st.meta.filt = Object.entries(L.stat).map(([f, t]) => ({ f, n: t.n, avg_cf_pct: t.n ? rnd(t.sum / t.n, 3) : 0, saved_pct: t.n ? Math.round(100 * t.neg / t.n) : null })); st.dirty = true; }
+    const key = "nblk:" + market; let L = (await this.s.storage.get(key)) || { items: [], stat: {}, v: 2 }; let ch = false;
+    if (L.v !== 2) { L = { items: [], stat: {}, v: 2 }; ch = true; } // v2: counterfactual = net of fees and spread, with the real stop/target/hold (v1 was a raw 1h price move)
+    for (const it of L.items) { if (it.done || !it.hyp) continue; const q = qs[it.sym]; const hy = it.hyp; let why = null, lvl = null;
+      if (q && !q.stale) { const live = q.mid; if (it.side === 1) { if (live <= hy.sl) { why = "stop"; lvl = Math.min(hy.sl, live); } else if (live >= hy.tp) { why = "target"; lvl = hy.tp; } } else { if (live >= hy.sl) { why = "stop"; lvl = Math.max(hy.sl, live); } else if (live <= hy.tp) { why = "target"; lvl = hy.tp; } } if (!why && now >= it.due) { why = "timeout"; lvl = live; } }
+      if (!why) { if (now - it.due > 3 * 3600000) { it.done = true; it.expired = true; ch = true; } continue; }
+      const fill = exitFillM(it.market || (/=X$/.test(it.sym) ? "forex" : "crypto"), it.sym, it.side, why === "timeout" ? { bid: q.bid, ask: q.ask, mid: lvl } : { mid: lvl }); it.done = true; ch = true; it.why = why;
+      it.cf = rnd((it.side * (fill - hy.e) / hy.e - 2 * hy.fee) * 100, 3); const t = L.stat[it.f] = L.stat[it.f] || { n: 0, sum: 0, neg: 0, stop: 0, target: 0 }; t.n++; t.sum = rnd(t.sum + it.cf, 3); if (it.cf < 0) t.neg++; if (why === "stop") t.stop = (t.stop || 0) + 1; if (why === "target") t.target = (t.target || 0) + 1; }
+    for (const b of blkNew) { L.items.push(Object.assign({}, b, { market, due: now + (b.hyp ? b.hyp.h : 1) * 3600000, done: false })); ch = true; }
+    if (ch) { L.items = L.items.filter(x => !x.done || now - Date.parse(x.ts) < 24 * 3600000).slice(-300); await this.s.storage.put(key, L); st.meta.filt = Object.entries(L.stat).map(([f, t]) => ({ f, n: t.n, avg_cf_pct: t.n ? rnd(t.sum / t.n, 3) : 0, saved_pct: t.n ? Math.round(100 * t.neg / t.n) : null, stops: t.stop || 0, targets: t.target || 0, net: true })); st.dirty = true; }
   }
   updateAttrib(st) { if (st.meta.attrib_v !== RULES_V) { st.meta.attrib = {}; st.meta.attrib_cur = ""; st.meta.attrib_v = RULES_V; st.dirty = true; } const A = st.meta.attrib = st.meta.attrib || {}; let cur = st.meta.attrib_cur || ""; let top = cur; for (const a of Object.values(st.accounts || {})) for (const t of (a.closed || [])) { if (!t.ctx || t.ctx.rv !== RULES_V || !(t.closed > cur)) continue; for (const tag of ctxTags(t.ctx)) { const x = A[tag] = A[tag] || { n: 0, w: 0, pnl: 0 }; x.n++; if (t.pnl > 0) x.w++; x.pnl = rnd(x.pnl + t.pnl_pct, 3); x.sq = rnd((x.sq || 0) + t.pnl_pct * t.pnl_pct, 4); } if (t.closed > top) top = t.closed; } if (top !== cur) { st.meta.attrib_cur = top; st.dirty = true; } }
   tuneWeights(st, now, nowIso) { const day = cairoDay(now); if (st.meta.tune_day === day || new Date(now + 2 * 3600000).getUTCHours() < 9) return; st.meta.tune_day = day; st.dirty = true; const A = st.meta.attrib || {}; const T = st.meta.tune = st.meta.tune || { boost: 0.5, beta: 0.5 }; const avg = k => A[k] && A[k].n ? A[k].pnl / A[k].n : null;
@@ -773,14 +780,14 @@ export class Bot {
           const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood); if (side === null) continue;
           const q = qs[sym]; if (!q || q.stale) continue; const a = curAtr(kl);
           fday.cand++; st.dirty = true; const fr = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: a / q.mid, fday, used, boost: tune.boost });
-          if (!fr.ok) { fday.blk++; fday.by[fr.f] = (fday.by[fr.f] || 0) + 1; blkNew.push({ ts: nowIso, tf, sym, side, f: fr.f, p0: q.mid }); out.filtered = (out.filtered || []).concat([tf + ":" + sym + ":" + fr.f]); continue; }
+          if (!fr.ok) { fday.blk++; fday.by[fr.f] = (fday.by[fr.f] || 0) + 1; blkNew.push({ ts: nowIso, tf, sym, side, f: fr.f, p0: q.mid, hyp: hypPos(g, side, Object.assign({ sym }, q), a, market) }); out.filtered = (out.filtered || []).concat([tf + ":" + sym + ":" + fr.f]); continue; }
           if (fr.bypass) { fday.bypass++; out.floor_bypass = (out.floor_bypass || 0) + 1; }
           cands.push({ sym, side, score, agreeing, q, a, mult: fr.mult, mood, fr });
         }
         // rank by signal strength (not symbol-list order) and open the strongest while slots remain
         for (const cd of rankCands(cands)) { const { sym, side, score, agreeing, q, a, fr, mood } = cd;
           if (acct.positions.length >= MAX_POSITIONS || acct.positions.some(p => p.symbol === sym)) continue;
-          if ((used[fr.grp] || 0) >= CORR_CAP[market] && floorOk(fday)) { fday.blk++; fday.by.corr = (fday.by.corr || 0) + 1; blkNew.push({ ts: nowIso, tf, sym, side, f: "corr", p0: q.mid }); continue; }
+          if ((used[fr.grp] || 0) >= CORR_CAP[market] && floorOk(fday)) { fday.blk++; fday.by.corr = (fday.by.corr || 0) + 1; blkNew.push({ ts: nowIso, tf, sym, side, f: "corr", p0: q.mid, hyp: hypPos(g, side, Object.assign({ sym }, q), a, market) }); continue; }
           const qty = rnd(acct.balance * g.size_pct, 2); if (qty < 5) continue;
           const fill = entryFillM(market, sym, side, q);
           const pos = { genome: g.id, id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * a, 8), target: rnd(fill + side * g.target_atr * a, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold_h: holdH(g), max_hold: holdCandles(holdH(g), tf), tools: agreeing, fee: fx ? 0 : FEE, market };

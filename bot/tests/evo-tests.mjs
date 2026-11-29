@@ -1,4 +1,4 @@
-import {Bot,rankCands,tagLegacy,ownTrades,holdH,holdCandles,ctrlOk} from "./worker.mjs"; import assert from "assert";
+import {Bot,rankCands,tagLegacy,ownTrades,holdH,holdCandles,ctrlOk,beatsRandom} from "./worker.mjs"; import assert from "assert";
 const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v));
 const s={storage:{get:async k=>Array.isArray(k)?new Map(k.filter(x=>store.has(x)).map(x=>[x,clone(store.get(x))])):(store.has(k)?clone(store.get(k)):undefined),put:async(k,v)=>{ if(v===undefined&&typeof k==="object"){for(const [a,b] of Object.entries(k))store.set(a,clone(b));} else store.set(k,clone(v)); }}};
 const b=new Bot(s,{}); let r=await b.tick("crypto"); console.log("t0",JSON.stringify(r).slice(0,200));
@@ -42,3 +42,6 @@ assert.equal(holdCandles(48,"1h"),48); assert.equal(holdCandles(8,"5m"),96); ass
   const gp=st5.gpop.filter(g=>g.max_hold_h); assert(gp.length>0, "new genomes carry max_hold_h"); }
 assert(ctrlOk({headers:new Headers({"x-ctrl-key":"k".repeat(32)})},{CTRL_KEY:"k".repeat(32)})); assert(!ctrlOk({headers:new Headers()},{CTRL_KEY:"k".repeat(32)})); assert(!ctrlOk({headers:new Headers({"x-ctrl-key":"x"})},{CTRL_KEY:"k".repeat(32)})); assert(!ctrlOk({headers:new Headers({"x-ctrl-key":""})},{}));
 console.log("HOLD+QUEUE OK");
+{ const tr=n=>Array.from({length:n},()=>({pnl_pct:0.2})); const neg=Array.from({length:10},()=>({pnl_pct:-0.3}));
+  assert(beatsRandom(tr(10),undefined),"no baseline data -> not blocking"); assert(beatsRandom(tr(10),{random_trades:5,random_mean_pct:5}),"baseline under 10 trades is ignored");
+  assert(beatsRandom(tr(10),{random_trades:30,random_mean_pct:0.1}),"better than random"); assert(!beatsRandom(neg,{random_trades:30,random_mean_pct:-0.1}),"worse than random"); console.log("LIFECYCLE OK"); }

@@ -142,6 +142,9 @@ const GBOUNDS = {entry_min:[2,4.5],stop_atr:[1,4],target_atr:[1.5,6],size_pct:[0
 const NEWS_EXIT_THR = 0.7; // closing an open position on news needs a strong, repeated opposite mood (two assessments in a row)
 // news vs technical signal: news never opens a trade by itself. Against the technical side it vetoes (|mood| >= genome.news_conflict, evolvable 0.25..0.8, default 0.4); with it, it lifts the entry ranking.
 function newsAdj(g, side, mood, boost) { if (mood === null || mood === undefined || !isFinite(mood)) return { veto: false, mult: 1, al: 0 }; const al = side * mood; const th = typeof g.news_conflict === "number" ? g.news_conflict : 0.4; return { veto: al <= -th, mult: 1 + (typeof boost === "number" ? boost : 0.5) * al, al }; }
+// lifecycle: no verdict before CULL_MIN_TRADES; eliminate only if net-negative after fees AND not better than the random baseline; promote only net-positive AND better than baseline
+const CULL_MIN_TRADES = 10;
+function beatsRandom(tr, rb) { if (!rb || !(rb.random_trades >= 10) || rb.random_mean_pct === null || rb.random_mean_pct === undefined) return true; return tr.reduce((q, t) => q + t.pnl_pct, 0) / tr.length > rb.random_mean_pct; }
 const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 3, MIN_TRADES_PROMOTE = 30, PROMOTE_MARGIN = 0.5;
 const LLM_FEED_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/v4/llm-feed.json";
 function mkRng(seed) { let h = 2166136261; for (const ch of String(seed)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return () => { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; return h / 4294967296; }; }
@@ -358,18 +361,18 @@ export class Bot {
       if (m && Array.isArray(m.genomes) && m.ts && !st.meta.llm_seen.includes(m.ts)) { const added = []; for (const sd of m.genomes.slice(0, 3)) { const g = validateLlmGenome(sd, tfs); if (!g) continue; g.id = "l-" + Math.floor(Date.parse(m.ts) / 1000).toString(36) + "-" + added.length; st.gpop.push(g); added.push(g.id); }
         st.meta.llm_seen.push(m.ts); st.meta.llm_seen = st.meta.llm_seen.slice(-20); st.change_log.push({ ts: nowIso, type: "llm_inject", added, note: String(m.note || "").slice(0, 300) }); st.meta.llm_note = { ts: m.ts, note: String(m.note || "").slice(0, 600), opinion: String(m.opinion || "").slice(0, 900) }; st.dirty = true; } } catch (e) {}
     if (now - (st.meta.evo_at || 0) < EVOLVE_MS) return;
-    st.meta.evo_at = now; st.dirty = true; st.promotions = st.promotions || [];
+    st.meta.evo_at = now; st.dirty = true; st.promotions = st.promotions || []; const rbs = ((await this.s.storage.get("rbsum:" + market)) || {}).tfs || {}; st.meta.archive = st.meta.archive || [];
     const tagged = tagLegacy(st); const r = mkRng(market + now); const events = []; if (tagged) { st.dirty = true; events.push("وسم " + tagged + " صفقة قديمة بالجينوم"); }
     for (const tf of tfs) {
       const champId = (st.follows || {})[tf]; const members = st.gpop.filter(g => g.tf === tf);
       const score = g => { const tr = ownTrades(st, sh, tf, g.id, g.id === champId); return { f: fitness(tr), n: tr.length, tr }; };
       const ranked = members.map(g => Object.assign({ g }, score(g))).sort((a, b) => b.f - a.f);
-      const cur = ranked.find(x => x.g.id === champId); const best = ranked.find(x => x.g.id !== champId && x.n >= MIN_TRADES_PROMOTE && x.tr.slice(-10).reduce((q, t) => q + t.pnl_pct, 0) >= 0); // >=30 trades and no recent degradation (last 10 trades not net negative)
+      const cur = ranked.find(x => x.g.id === champId); const best = ranked.find(x => x.g.id !== champId && x.n >= MIN_TRADES_PROMOTE && x.tr.slice(-10).reduce((q, t) => q + t.pnl_pct, 0) >= 0 && x.tr.reduce((q, t) => q + t.pnl_pct, 0) > 0 && beatsRandom(x.tr, rbs[tf])); // net positive after fees and better than the random baseline (when it has 10+ trades); >=30 trades and no recent degradation (last 10 trades not net negative)
       if (best && (!cur || best.f > cur.f + PROMOTE_MARGIN)) { st.follows[tf] = best.g.id; events.push("ترقية " + best.g.id + " إلى البطل على " + tf + " بدل " + champId); }
       // culling + breeding among non-champions: replace the weakest that have evidence (>=3 trades) or are stale, with mutants of the strongest
       const champNow = st.follows[tf]; const nonCh = ranked.filter(x => x.g.id !== champNow); const survivors = nonCh.slice(0, SURVIVORS_PER_TF).map(x => x.g);
-      const weak = nonCh.slice().reverse().filter(x => x.n >= 3 || (x.g.gen || 0) === 0).slice(0, MAX_REPLACE_PER_TF); const parents = survivors.length ? survivors : [st.gpop.find(g => g.id === champNow)].filter(Boolean);
-      for (let i = 0; i < weak.length && parents.length; i++) { const w = weak[i].g; if (weak[i].f > 0 && weak[i].n >= 8) continue; const id = "e-" + Math.floor(now / 1000).toString(36) + tf + i;
+      const weak = nonCh.slice().reverse().filter(x => x.n >= CULL_MIN_TRADES || ((x.g.gen || 0) === 0 && x.n === 0)).slice(0, MAX_REPLACE_PER_TF); const parents = survivors.length ? survivors : [st.gpop.find(g => g.id === champNow)].filter(Boolean);
+      for (let i = 0; i < weak.length && parents.length; i++) { const w = weak[i].g; if (weak[i].n >= CULL_MIN_TRADES) { const net = weak[i].tr.reduce((q, t) => q + t.pnl_pct, 0); if (!(net < 0 && !beatsRandom(weak[i].tr, rbs[tf]))) continue; st.meta.archive.push({ id: weak[i].g.id, tf, tools: Object.keys(weak[i].g.tools || {}), trades: weak[i].n, net_pct: rnd(net, 3), ts: nowIso }); st.meta.archive = st.meta.archive.slice(-100); events.push("أعدم " + weak[i].g.id + " على " + tf + " بعد " + weak[i].n + " صفقة (صافي " + rnd(net, 2) + "% وأقل من العشوائي)"); } const id = "e-" + Math.floor(now / 1000).toString(36) + tf + i;
         const child = i === weak.length - 1 && r() < 0.4 ? randomGenome(r, tf, id) : mutateGenome(parents[Math.floor(r() * parents.length)], r, id); child.tf = tf;
         st.gpop = st.gpop.filter(g => g.id !== w.id); st.gpop.push(child); events.push("ولّد " + child.id + " (" + (child.changes || ["جديد عشوائي"]).join(",") + ") بدل " + w.id + " على " + tf);
         if (sh[w.id]) { sh[w.id].retired = true; sh[w.id].dirty = true; } }

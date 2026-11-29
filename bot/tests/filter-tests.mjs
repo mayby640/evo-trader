@@ -23,3 +23,8 @@ const used={}; used[corrGroup("crypto","ETHUSDT",1)]=4; assert.equal(entryFilter
 assert.notEqual(corrGroup("forex","EURUSD=X",1),corrGroup("forex","USDJPY=X",1)); assert.equal(corrGroup("forex","EURUSD=X",1),corrGroup("forex","USDJPY=X",-1));
 assert(ctxTags({m:0.5,nr:0.6,lw:0.4,ev:null,agr:3,ns:{src:"cd",k:"hack"}}).includes("news:agree")); assert(ctxTags({m:null,agr:6}).includes("news:none"));
 console.log("filter-tests ok");
+{ // cost gate: target must be >= 4x the round-trip cost, never bypassed by the soft floor
+  const b2={...base,mood:null,evs:[],used:{}}; const cheap=entryFilters({...b2,fday:fd(0,0),tgt:0.004,costp:0.0029}); assert(!cheap.ok&&cheap.f==="cost","5m-like target (0.4%) vs 0.29% cost is blocked");
+  const worse=entryFilters({...b2,fday:fd(100,95),tgt:0.004,costp:0.0029}); assert(!worse.ok&&worse.f==="cost","floor does not bypass the cost gate");
+  const ok=entryFilters({...b2,fday:fd(0,0),tgt:0.02,costp:0.0029}); assert(ok.ok,"2% target vs 0.29% cost passes");
+  assert(entryFilters({...b2,fday:fd(0,0)}).ok,"no cost info -> gate inactive (old callers)"); console.log("COST GATE OK"); }

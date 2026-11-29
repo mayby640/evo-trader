@@ -91,7 +91,7 @@ const CAL_URLS = ["https://raw.githubusercontent.com/mayby640/evo-trader/main/do
 const EV_PRE_MS = 15 * 60000, EV_PAUSE_POST_MS = 5 * 60000, EV_DIR_MS = 30 * 60000; // pause 15 min before until 5 min after; then for 30 min only the side the post-event move confirms
 const CRYPTO_EV_RE = /CPI|FOMC|Federal Funds|Fed Chair|Non-Farm|NFP|Unemployment Rate|Interest Rate|PCE|GDP|Powell/i;
 export const CORR_CAP = { crypto: 4, forex: 2 }; // new same-direction entries per tick across all accounts in one correlated group
-const RULES_V = "r1"; // bump by hand whenever entry rules or filters change; attribution restarts so old and new rules never mix
+const RULES_V = "r2"; // bump by hand whenever entry rules or filters change; attribution restarts so old and new rules never mix
 const FLOOR_MAX_BLOCK = 0.6, FLOOR_MIN_CAND = 40; // soft filters may block at most 60% of the day's qualifying signals; beyond that they only re-weight
 function parseCal(arr) { const out = []; for (const e of (Array.isArray(arr) ? arr : [])) { if (!e || e.impact !== "High") continue; const ts = Date.parse(e.date); if (!isFinite(ts)) continue; out.push({ id: String(hash32(e.title + e.country + e.date)), title: String(e.title || "").slice(0, 60), cur: String(e.country || ""), ts }); } return out; }
 function evAffects(market, sym, ev) { if (market === "forex") return sym.replace("=X", "").includes(ev.cur); return ev.cur === "USD" && CRYPTO_EV_RE.test(ev.title); }
@@ -105,7 +105,7 @@ function effMood(st, sym, now, market) { const own = moodOf(st, sym, now); const
 function corrGroup(market, sym, side) { if (market === "crypto") return "c:" + side; const u = usdSign(sym); return u ? "usd:" + (u * side) : "s:" + sym + side; }
 function floorOk(fday) { return !(fday.cand >= FLOOR_MIN_CAND && fday.blk / fday.cand > FLOOR_MAX_BLOCK); }
 // one pure decision for a technical entry candidate: returns {ok, f (filter that blocked), mult, bypass}
-function entryFilters(o) { const { g, side, mood, evs, market, sym, now, atrFrac, fday, used, boost } = o; const na = newsAdj(g, side, mood, boost); const es = eventState(evs, market, sym, now, side, atrFrac); const grp = corrGroup(market, sym, side);
+function entryFilters(o) { const { g, side, mood, evs, market, sym, now, atrFrac, fday, used, boost } = o; const na = newsAdj(g, side, mood, boost); if (o.costp > 0 && o.tgt < COST_MULT * o.costp) return { ok: false, f: "cost", mult: 1, na, es: null, grp: corrGroup(market, sym, side) }; const es = eventState(evs, market, sym, now, side, atrFrac); const grp = corrGroup(market, sym, side);
   let f = null; if (na.veto) f = "news"; else if (es && (es.st === "pre" || es.st === "pause" || es.st === "dir-wrong")) f = "event"; else if ((used[grp] || 0) >= CORR_CAP[market]) f = "corr";
   const soft = floorOk(fday); if (f && !soft) return { ok: true, f: null, bypass: f, mult: na.mult * (f === "news" ? 0.5 : 1), na, es, grp };
   if (f) return { ok: false, f, mult: na.mult, na, es, grp }; return { ok: true, f: null, mult: na.mult * (es && es.st === "dir-ok" ? 1.2 : 1), na, es, grp }; }
@@ -128,6 +128,10 @@ function fxSwapUsd(sym, side, qty, entry, nights) { if (!nights || !entry) retur
 function fxEntryFill(sym, side, mid) { return mid + side * ((FX_SPREAD[sym] || 1.5) * pipSize(sym) / 2 + FX_SLIP_IN * pipSize(sym)); }
 function fxExitFill(sym, side, mid) { return mid - side * ((FX_SPREAD[sym] || 1.5) * pipSize(sym) / 2 + FX_SLIP_OUT * pipSize(sym)); }
 const exitFillM = (market, sym, side, q) => market === "forex" ? fxExitFill(sym, side, q.mid) : exitFill(side, q);
+// cost gate: round-trip cost (spread + slippage + fees both sides) as a fraction of price, and the minimum reward/cost ratio a trade must offer.
+// Arithmetic, not a fitted number: with target ~ stop, break-even win rate is 0.5 + cost/(2*target); at 4x it is ~0.62, at 1x it is unreachable.
+const COST_MULT = 4;
+function roundTripCost(market, sym, side, q) { const ef = entryFillM(market, sym, side, q), xf = exitFillM(market, sym, side, q); return Math.max(0, side * (ef - xf) / q.mid) + (market === "forex" ? 0 : 2 * FEE); }
 const entryFillM = (market, sym, side, q) => market === "forex" ? fxEntryFill(sym, side, q.mid) : entryFill(side, q);
 
 // ---------- evolution (port of bot/evolution.py + genome.mutate, seeded RNG so it runs inside the Worker) ----------
@@ -591,7 +595,7 @@ export class Bot {
         if (hsh("e" + market + sym + tf + cur) > 0.06) continue; // ~6% of candles
         if (a.positions.some(p => p.symbol === sym) || a.positions.length >= MAX_POSITIONS) continue;
         const q = qs[sym]; if (!q || q.stale) continue; const key = sym + tf; let kl = cache[key]; if (!kl) { if (fetched >= 4) continue; fetched++; try { kl = await kfn(sym, tf); } catch (e) { continue; } }
-        if (!kl || kl.length < 30) continue; const atr = curAtr(kl); const side = hsh("s" + market + sym + tf + cur) < 0.5 ? 1 : -1; const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
+        if (!kl || kl.length < 30) continue; const atr = curAtr(kl); const side = hsh("s" + market + sym + tf + cur) < 0.5 ? 1 : -1; if (g.target_atr * atr / q.mid < COST_MULT * roundTripCost(market, sym, side, q)) continue; const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
         const fill = entryFillM(market, sym, side, q);
         a.positions.push({ id: "rb-" + sym + "-" + nowIso.replace(/:/g, "").slice(0, 15), genome: "random", symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: holdCandles(holdH(g), tf), tools: [], fee: fx ? 0 : FEE, market }); dirty = true; out.rb_new = (out.rb_new || 0) + 1;
       }
@@ -780,7 +784,8 @@ export class Bot {
           if (newsBlocked(st, sym, now) || acct.positions.some(p => p.symbol === sym) || acct.positions.length >= MAX_POSITIONS || acct.paused || (acct.guard && (acct.guard.until === null || acct.guard.until > now))) continue;
           const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood); if (side === null) continue;
           const q = qs[sym]; if (!q || q.stale) continue; const a = curAtr(kl);
-          fday.cand++; st.dirty = true; const fr = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: a / q.mid, fday, used, boost: tune.boost });
+          fday.cand++; st.dirty = true; const fr = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: a / q.mid, fday, used, boost: tune.boost, tgt: g.target_atr * a / q.mid, costp: roundTripCost(market, sym, side, q) });
+          if (!fr.ok && fr.f === "cost") { fday.cand--; out.cost_blocked = (out.cost_blocked || 0) + 1; blkNew.push({ ts: nowIso, tf, sym, side, f: "cost", p0: q.mid, hyp: hypPos(g, side, Object.assign({ sym }, q), a, market) }); continue; }
           if (!fr.ok) { fday.blk++; fday.by[fr.f] = (fday.by[fr.f] || 0) + 1; blkNew.push({ ts: nowIso, tf, sym, side, f: fr.f, p0: q.mid, hyp: hypPos(g, side, Object.assign({ sym }, q), a, market) }); out.filtered = (out.filtered || []).concat([tf + ":" + sym + ":" + fr.f]); continue; }
           if (fr.bypass) { fday.bypass++; out.floor_bypass = (out.floor_bypass || 0) + 1; }
           cands.push({ sym, side, score, agreeing, q, a, mult: fr.mult, mood, fr });
@@ -823,7 +828,7 @@ export class Bot {
             const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood); if (side === null) continue;
             // same entry rules as the champion: manual/news blocks, news veto, event window, per-account correlation cap (no soft floor: training never bypasses)
             if (newsBlocked(st, sym, now)) continue; const q = qs[sym]; if (!q || q.stale) continue; const atr = curAtr(kl);
-            { const used2 = {}; for (const p of a.positions) { const gp = corrGroup(market, p.symbol, p.side); used2[gp] = (used2[gp] || 0) + 1; } const fr2 = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: atr / q.mid, fday: { cand: 0, blk: 0, by: {} }, used: used2, boost: tune.boost }); if (!fr2.ok) continue; } const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
+            { const used2 = {}; for (const p of a.positions) { const gp = corrGroup(market, p.symbol, p.side); used2[gp] = (used2[gp] || 0) + 1; } const fr2 = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: atr / q.mid, fday: { cand: 0, blk: 0, by: {} }, used: used2, boost: tune.boost, tgt: g.target_atr * atr / q.mid, costp: roundTripCost(market, sym, side, q) }); if (!fr2.ok) continue; } const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
             const fill = entryFillM(market, sym, side, q);
             a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold_h: holdH(g), max_hold: holdCandles(holdH(g), s.tf), tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++; s.dirty = true;
           } }

@@ -9,9 +9,9 @@ node scripts/gate.mjs && sh bot/tests/run.sh >/tmp/deploy-tests.txt 2>&1 || { ec
 node scripts/build.mjs /tmp/cfb/new.js >/dev/null || exit 1
 [ -f $EVO_DIR/current-worker.js ] || cp /tmp/cfb/worker.js $EVO_DIR/current-worker.js
 snap > /tmp/pre.txt; [ "$(put /tmp/cfb/new.js)" = true ] || { echo "upload failed"; exit 1; }
-sleep 25; snap > /tmp/post.txt; bad=""
+sleep ${SETTLE:-25}; snap > /tmp/post.txt; bad=""
 diff -q /tmp/pre.txt /tmp/post.txt >/dev/null || bad="continuity-mismatch"
 for m in crypto forex; do e=$(curl -s -m 20 "$W/status?market=$m" | jq -r '(.r.errors // .r.news_err // .r.sh_err // .r.evo_err // "")|tostring'); [ -n "$e" ] && bad="$bad errors($m):$e"; done
-ms=$(curl -s -m 20 "$W/status?market=crypto" | jq -r '.r.ms // 0'); [ "$ms" -gt 20000 ] && bad="$bad slow-tick:$ms"
+ms=$(curl -s -m 20 "$W/status?market=crypto" | jq -r '.r.ms // 0'); [ "$ms" -gt ${SLOWMAX:-20000} ] && bad="$bad slow-tick:$ms"
 if [ -n "$bad" ]; then echo "ROLLBACK: $bad"; put $EVO_DIR/current-worker.js >/dev/null; sleep 15; snap > /tmp/rb.txt; diff -q /tmp/pre.txt /tmp/rb.txt >/dev/null && echo "rolled back, continuity ok" || echo "rolled back, CONTINUITY DIFFERS"; exit 2; fi
 cp /tmp/cfb/new.js $EVO_DIR/current-worker.js; echo "DEPLOY OK continuity identical"

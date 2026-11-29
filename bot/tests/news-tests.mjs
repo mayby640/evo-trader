@@ -78,8 +78,9 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
 // telegram notifier: pairing with a code, alerts pushed once, token never stored
 { const sent=[]; const rf=globalThis.fetch; globalThis.fetch=async(u,o)=>{ if(String(u).startsWith("https://api.telegram.org/")){ sent.push({u:String(u),body:JSON.parse(o.body)}); return new Response("{}",{status:200}); } return rf(u,o); };
   const store2=new Map(); const cl=v=>JSON.parse(JSON.stringify(v)); const s2={storage:{get:async k=>store2.has(k)?cl(store2.get(k)):undefined,put:async(k,v)=>{ if(typeof k==="object"&&v===undefined){for(const [x,y] of Object.entries(k))store2.set(x,cl(y));} else store2.set(k,cl(v)); },delete:async k=>store2.delete(k)}};
-  const env2={TELEGRAM_BOT_TOKEN:"123:TESTTOKEN",TG_PAIR:"pair123"}; const t=new Bot(s2,env2); t.noAssess=true; await t.tick("crypto");
+  const env2={TELEGRAM_BOT_TOKEN:"123:TESTTOKEN",TG_PAIR:"pair123",GROQ_API_KEY:"k"}; const t=new Bot(s2,env2); t.noAssess=true; await t.tick("crypto");
   const hook=(text,chat=777)=>t.fetch(new Request("https://do/tg?market=crypto",{method:"POST",body:JSON.stringify({message:{chat:{id:chat},text}})}));
+  const hookRaw=(o)=>t.fetch(new Request("https://do/tg?market=crypto",{method:"POST",body:JSON.stringify(o)})); const CHAT=777;
   await hook("/start wrong"); assert.equal(sent.length,0); assert(!store2.get("tg"));
   await hook("/start pair123"); assert.equal(store2.get("tg").chat_id,777); assert.equal(sent.length,1); assert(sent[0].u.includes("123:TESTTOKEN")); assert.equal(sent[0].body.chat_id,777);
   await hook("/start pair123",999); assert.equal(store2.get("tg").chat_id,777); // second pairing refused
@@ -98,11 +99,24 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   const gem=(obj)=>{ globalThis.fetch=async(u,o)=>{ if(String(u).startsWith("https://api.telegram.org/")){ sent.push({body:JSON.parse(o.body)}); return new Response("{}",{status:200}); } if(String(u).includes("generativelanguage")) return new Response(JSON.stringify({choices:[{message:{content:typeof obj==="string"?obj:JSON.stringify(obj)}}]}),{status:200}); return rf2(u,o); }; };
   gem({intent:"change",kind:"setting",key:"assess_every_min",value:20,text_ar:"هغير تكرار التقييم لـ20 دقيقة. قول نفذ."}); sent.length=0; await hook("خلي التقييم كل 20 دقيقة"); assert(sent[0].body.text.includes("نفذ")); assert.equal(store2.get("tg").pending.kind,"setting");
   await hook("نفذ",555); assert.equal(store2.get("cfg"),undefined); sent.length=0; await hook("نفذ"); assert.equal(store2.get("cfg").assess_every_min,20); assert(sent[0].body.text.includes("اتنفذ")); assert(store2.get("st:crypto").change_log.some(c=>c.type==="setting")); assert(!store2.get("tg").pending);
-  sent.length=0; await hook("نفذ"); assert(sent[0].body.text.includes("مفيش خطة"));
   gem({intent:"change",kind:"setting",key:"assess_every_min",value:1,text_ar:"x"}); sent.length=0; await hook("خليه كل دقيقة"); assert(!store2.get("tg").pending); assert(sent[0].body.text.includes("برا الحدود"));
   gem({intent:"change",kind:"setting",key:"guard_drawdown_pct",value:15,text_ar:"plan"}); await hook("خلي حد الهبوط 15%"); await hook("نفذ"); assert.equal(store2.get("cfg").guard_drawdown_pct,15);
   gem({intent:"change",kind:"plugin",brief:"A volatility squeeze breakout tool using bollinger width and volume",text_ar:"plan"}); await hook("ضيف أداة squeeze"); await hook("نفذ"); const qq=store2.get("squeue"); assert.equal(qq.length,1); assert.equal(qq[0].kind,"plugin"); assert.equal(qq[0].status,"approved");
   gem({intent:"change",kind:"code",brief:"Add a weekly summary field to the dashboard header",text_ar:"plan"}); await hook("ضيف ملخص أسبوعي"); await hook("نفذ"); assert.equal(store2.get("squeue").length,2); assert.equal(store2.get("squeue")[1].kind,"code");
   gem({intent:"out_of_scope",text_ar:"مش هنفذ: أوامر حقيقية"}); sent.length=0; await hook("اشتري بيتكوين حقيقي"); assert(sent[0].body.text.includes("مش هنفذ")); assert.equal(store2.get("requests").length,1); assert(!store2.get("tg").pending);
   globalThis.fetch=rf2;
+  // screenshot sequence: change phrased as answer -> forced plan stored; "نفذ" executes; "نفذ" with no pending builds from history; 24h expiry; status
+  store2.set("squeue",[]); { const tg0=store2.get("tg"); tg0.pending=null; tg0.hist=[]; store2.set("tg",tg0); }
+  gem({intent:"answer",text_ar:"هنفذ لما تقول نفذ"}); sent.length=0; await hook("عدل كودك وضيف تقرير اسبوعي");
+  assert(store2.get("tg").pending, "change request must store a plan"); assert(sent[0].body.text.includes("نفذ"));
+  { const tg0=store2.get("tg"); tg0.pending.ts=Date.now()-23*3600000; store2.set("tg",tg0); }
+  sent.length=0; await hook("نفذ"); assert(store2.get("squeue").some(q=>q.status==="approved"), "approve within 24h queues");
+  { const tg0=store2.get("tg"); tg0.pending=null; store2.set("tg",tg0); } const nq=store2.get("squeue").length;
+  gem({intent:"answer",text_ar:"x"}); sent.length=0; await hook("نفذ"); assert.equal(store2.get("squeue").length,nq+1, "approve without pending builds from history");
+  gem({intent:"answer",text_ar:"لسه مفيش حاجة اتنفذت، الطلب في الطابور"}); sent.length=0; await hook("يعني انت هتنفذ امتى"); assert(!store2.get("tg").pending); assert(sent[0].body.text.includes("الطابور"));
+  // voice: transcribed via Groq, never counts as approval
+  gem({intent:"change",kind:"setting",key:"ai_cap",value:200,text_ar:"plan نفذ؟"}); await hook("زود الحد لـ200"); sent.length=0;
+  { const real=globalThis.fetch; globalThis.fetch=async(u,o)=>{ u=String(u); if(u.includes("/getFile")) return Response.json({ok:true,result:{file_path:"v/1.oga"}}); if(u.includes("/file/bot")) return new Response(new Uint8Array([1,2,3])); if(u.includes("audio/transcriptions")) return Response.json({text:"نفذ"}); return real(u,o); };
+    await hookRaw({message:{chat:{id:CHAT},voice:{file_id:"f1",duration:3,file_size:1000}}}); assert(store2.get("tg").pending, "voice must not approve"); assert(sent.some(s=>String(s.body.text).includes("سمعت")));
+    globalThis.fetch=real; }
   console.log("TELEGRAM OK"); globalThis.fetch=rf; }

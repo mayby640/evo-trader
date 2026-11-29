@@ -3,7 +3,7 @@
 // watches stops/targets/trailing every minute on live quotes. It follows variant 3's
 // champion genome per timeframe (it does not evolve on its own).
 const SEED_SHA = "43ca3c790cabec8d29bfc7e139d3357a25b603a1";
-const GENOME_URL = m => `https://raw.githubusercontent.com/mayby640/evo-trader/main/variants/v3/state/${m}/state.json`;
+const GENOME_URL = m => `https://raw.githubusercontent.com/mayby640/evo-trader/v1-archive/variants/v3/state/${m}/state.json`;
 const SEED_URL = m => `https://raw.githubusercontent.com/mayby640/evo-trader/${SEED_SHA}/variants/v3/state/${m}/state.json`;
 const BIN = "https://api.binance.us";
 const CRYPTO_SYMBOLS = ["BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","AVAXUSDT","LINKUSDT","TRXUSDT","DOTUSDT","LTCUSDT","NEARUSDT","UNIUSDT","ATOMUSDT","SUIUSDT"];
@@ -111,6 +111,20 @@ function validateLlmGenome(seed, tfs) { try { const tools = {}; for (const [n, p
   if (Object.keys(tools).length < MIN_AGREE) return null; const g = { tools, source: "llm", gen: 0, trail: !!seed.trail, max_hold: [48, 96, 192, 384].includes(seed.max_hold) ? seed.max_hold : 96, tf: tfs.includes(seed.tf) ? seed.tf : null };
   for (const [k, [lo, hi]] of Object.entries(GBOUNDS)) g[k] = typeof seed[k] === "number" ? rnd(Math.min(hi, Math.max(lo, seed[k])), 3) : rnd((lo + hi) / 2, 3); return g.tf ? g : null; } catch (e) { return null; } }
 
+// ---------- risk guard (main accounts only; blocks NEW entries, open positions keep their stop/target) ----------
+const GUARD = { daily_loss_pct: 3, consec_losses: 4, cooldown_h: 6, drawdown_pct: 10 };
+function cairoDay(ms) { return new Date(ms + 2 * 3600000).toISOString().slice(0, 10); }
+function nextCairoMidnight(ms) { const d = Date.parse(cairoDay(ms) + "T00:00:00Z") + 86400000 - 2 * 3600000; return d; }
+function guardEval(acct, now, nowIso) { // returns a trip record the first time a rule fires, else null
+  if (acct.paused) return null; const g = acct.guard; if (g && (g.until === null || g.until > now)) return null; if (g) acct.guard = null;
+  const closed = acct.closed || [], ack = acct.guard_ack || ""; const start = 1000;
+  let peak = acct.peak || start; if (acct.balance > peak) peak = acct.balance; acct.peak = peak;
+  if ((peak - acct.balance) / peak * 100 >= GUARD.drawdown_pct) return acct.guard = { reason: "drawdown", ts: nowIso, until: null, detail: "هبوط الرصيد " + rnd((peak - acct.balance) / peak * 100, 1) + "% عن القمة" };
+  const today = cairoDay(now); const dayPnl = closed.filter(t => cairoDay(Date.parse(t.closed)) === today && (t.closed || "") > ack).reduce((x, t) => x + t.pnl, 0);
+  if (dayPnl <= -GUARD.daily_loss_pct / 100 * (acct.balance - dayPnl)) return acct.guard = { reason: "daily_loss", ts: nowIso, until: nextCairoMidnight(now), detail: "خسارة اليوم " + rnd(dayPnl, 2) + "$" };
+  const lastN = closed.filter(t => (t.closed || "") > ack).slice(-GUARD.consec_losses);
+  if (lastN.length >= GUARD.consec_losses && lastN.every(t => t.pnl < 0)) return acct.guard = { reason: "consec_losses", ts: nowIso, until: now + GUARD.cooldown_h * 3600000, detail: GUARD.consec_losses + " خسائر متتالية" };
+  return null; }
 // ---------- costs (port of bot/costs.py, crypto) ----------
 function entryFill(side, q) { let { bid, ask, mid } = q; if (!bid || !ask || ask <= bid) { bid = mid * 0.9999; ask = mid * 1.0001; } return (side === 1 ? ask : bid) + side * mid * SLIP_IN / 10000; }
 function exitFill(side, q) { let { bid, ask, mid } = q; if (!bid || !ask || ask <= bid) { bid = mid * 0.9999; ask = mid * 1.0001; } return (side === 1 ? bid : ask) - side * mid * SLIP_OUT / 10000; }
@@ -179,13 +193,13 @@ function buildDash(st, qs, now, nowIso, market) {
       if (q) { px = q.mid; ex = exitFillM(market, p.symbol, p.side, q); const gross = p.side * (ex - p.entry) / p.entry * p.qty_usd; const sw = market === "forex" ? fxSwapUsd(p.symbol, p.side, p.qty_usd, p.entry, rolloversCrossed(p.opened, nowIso)) : 0; u = rnd(gross - p.qty_usd * (p.fee || 0) * 2 + sw, 2); unreal += u; }
       positions.push({ market, tf, symbol: p.symbol, side: p.side, entry: p.entry, stop: p.stop, target: p.target, qty_usd: p.qty_usd, opened: p.opened, price: px, exit_price: ex, unrealized: u, tools: p.tools || [], stale: !q || !!q.stale, hold_candles: heldCandles(p, tf, now), max_hold: p.max_hold, tf_ms: TF_MS[tf], fee: p.fee }); }
     const w = a.closed.filter(t => t.pnl > 0).length; const g = (st.genomes || {})[tf];
-    accounts[tf] = { paused: !!a.paused, balance: rnd(a.balance, 2), pnl_total: rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2), trades: a.closed.length, wins: w, losses: a.closed.length - w, winrate: a.closed.length ? rnd(w / a.closed.length * 100, 1) : 0, open: a.positions.length, unrealized: rnd(unreal, 2), signals: [], champion: g ? { id: g.id, gen: g.gen || 0, tools: Object.keys(g.tools).sort(), source: "champion" } : null };
+    accounts[tf] = { paused: !!a.paused, guard: (a.guard && (a.guard.until === null || a.guard.until > now)) ? { reason: a.guard.reason, detail: a.guard.detail, ts: a.guard.ts, until: a.guard.until ? iso(a.guard.until) : null } : null, limits: GUARD, balance: rnd(a.balance, 2), pnl_total: rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2), trades: a.closed.length, wins: w, losses: a.closed.length - w, winrate: a.closed.length ? rnd(w / a.closed.length * 100, 1) : 0, open: a.positions.length, unrealized: rnd(unreal, 2), signals: [], champion: g ? { id: g.id, gen: g.gen || 0, tools: Object.keys(g.tools).sort(), source: "champion" } : null };
     bal += a.balance; unrealT += unreal; open += a.positions.length; trades += a.closed.length; wins += w; }
   const equity = rnd(bal + unrealT, 2);
   const ledger = []; for (const [tf, a] of Object.entries(st.accounts)) for (const t of a.closed) ledger.push(Object.assign({ tf, market }, t));
   ledger.sort((x, y) => (x.closed || "").localeCompare(y.closed || ""));
   return { generated: nowIso, equity,
-    summary: { market, paused: false, started: st.started, equity, balance: rnd(bal, 2), unrealized: rnd(unrealT, 2), open_positions: open, trades, wins, winrate: trades ? rnd(wins / trades * 100, 1) : 0, runs: st.meta.ticks, population: Object.keys(st.genomes || {}).length, generation: 0, llm_injected: 0, accounts, positions, decisions: (st.decisions || []).slice(-120), learning: {} },
+    summary: { market, paused: Object.values(st.accounts).length > 0 && Object.values(st.accounts).every(x => x.paused), guard: Object.entries(st.accounts).filter(([, x]) => x.guard && (x.guard.until === null || x.guard.until > now)).map(([tf, x]) => tf + ':' + x.guard.reason), limits: GUARD, started: st.started, equity, balance: rnd(bal, 2), unrealized: rnd(unrealT, 2), open_positions: open, trades, wins, winrate: trades ? rnd(wins / trades * 100, 1) : 0, runs: st.meta.ticks, population: Object.keys(st.genomes || {}).length, generation: 0, llm_injected: 0, accounts, positions, decisions: (st.decisions || []).slice(-120), learning: {} },
     ledger: ledger.slice(-300) };
 }
 
@@ -302,6 +316,14 @@ export class Bot {
       let tasks = 0; const cache = {}; out.opened = [];
       const first = !st.meta.initialised;
       const tfOrder = TF_ORDER.filter(t => st.accounts[t]);
+      try { // owner commands queued by /control, then guard evaluation
+        const ctl = (await this.s.storage.get("ctl:" + market)) || [];
+        for (const c of ctl) { const tfs2 = c.tf ? [c.tf] : tfOrder; for (const tf of tfs2) { const a = st.accounts[tf]; if (!a) continue;
+          if (c.action === "pause") a.paused = true; else if (c.action === "resume") { a.paused = false; a.guard = null; a.guard_ack = (a.closed.length ? a.closed[a.closed.length - 1].closed : "") || ""; a.peak = a.balance; }
+          st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: c.action + " " + market + " " + tf }]).slice(-100); } st.dirty = true; }
+        if (ctl.length) await this.s.storage.delete("ctl:" + market);
+        for (const tf of tfOrder) { const trip = guardEval(st.accounts[tf], now, nowIso); if (trip) { st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "guard", note: market + " " + tf + ": " + trip.reason + " (" + trip.detail + ")" }]).slice(-100); st.dirty = true; out.guard = (out.guard || []).concat([tf + ":" + trip.reason]); } }
+      } catch (e) { out.guard_err = String(e).slice(0, 120); }
       for (const tf of (open ? tfOrder : [])) {
         const g = st.genomes && st.genomes[tf]; const acct = st.accounts[tf]; if (!g || !acct) continue;
         const cur = Math.floor(now / TF_MS[tf]) * TF_MS[tf];
@@ -317,7 +339,7 @@ export class Bot {
             fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await kfn(sym, ftf)));
           } catch (e) { out.kerr = String(e); st.meta.last_candle[key] = null; continue; }
           if (kl.length < 60) continue;
-          if (acct.positions.some(p => p.symbol === sym) || acct.positions.length >= MAX_POSITIONS || acct.paused) continue;
+          if (acct.positions.some(p => p.symbol === sym) || acct.positions.length >= MAX_POSITIONS || acct.paused || (acct.guard && (acct.guard.until === null || acct.guard.until > now))) continue;
           const [side, score, agreeing] = signal(g, kl, fkl); if (side === null) continue;
           const q = qs[sym]; if (!q || q.stale) continue;
           const a = curAtr(kl); const qty = rnd(acct.balance * g.size_pct, 2); if (qty < 5) continue;
@@ -374,6 +396,8 @@ export class Bot {
     const u = new URL(req.url); const market = u.searchParams.get("market") || "crypto";
     if (u.pathname === "/tick") { const r = await this.tick(market); await this.s.storage.put("last:" + market, { at: iso(Date.now()), r }); return Response.json(r); }
     if (u.pathname === "/mark") { await this.s.storage.put("mark", { at: u.searchParams.get("at"), err: u.searchParams.get("err"), now: iso(Date.now()) }); return Response.json({}); }
+    if (u.pathname === "/control") { const act = u.searchParams.get("action"), tf = u.searchParams.get("tf") || null; if (!["pause", "resume"].includes(act) || !["crypto", "forex"].includes(market)) return Response.json({ error: "bad" }, { status: 400 });
+      const q = (await this.s.storage.get("ctl:" + market)) || []; q.push({ action: act, tf, at: iso(Date.now()) }); await this.s.storage.put("ctl:" + market, q.slice(-20)); return Response.json({ ok: true, queued: act, market, tf }); }
     if (u.pathname === "/dash") return Response.json(await this.s.storage.get("dash:" + market) || { missing: true });
     if (u.pathname === "/shadow") return Response.json(await this.s.storage.get("shdash:" + market) || { missing: true });
     if (u.pathname === "/lastmark") return Response.json(await this.s.storage.get("mark") || {});
@@ -392,6 +416,8 @@ export default {
     if (u.pathname === "/state") { const r = await stub.fetch("https://do/state?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { status: r.status, headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/shadow") { const r = await stub.fetch("https://do/shadow?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json", "cache-control": "no-store" } }); }
     if (u.pathname === "/dash") { const r = await stub.fetch("https://do/dash?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }
+    if (u.pathname === "/control" && req.method === "POST") { const k = req.headers.get("x-ctrl-key") || ""; const want = env.CTRL_KEY || ""; let diff = k.length === want.length && want.length > 20 ? 0 : 1; for (let i = 0; i < Math.max(k.length, want.length); i++) diff |= (k.charCodeAt(i) || 0) ^ (want.charCodeAt(i) || 0); if (diff) return new Response("forbidden", { status: 403 });
+      const r = await stub.fetch("https://do/control?market=" + (u.searchParams.get("market") || "") + "&action=" + (u.searchParams.get("action") || "") + (u.searchParams.get("tf") ? "&tf=" + u.searchParams.get("tf") : "")); return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } }); }
     if (u.pathname === "/mark") { const r = await stub.fetch("https://do/lastmark"); return new Response(r.body, { headers: CORS }); }
     if (u.pathname === "/status") { const r = await stub.fetch("https://do/last?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/tick" && u.searchParams.get("dry")) return new Response("use cron", { status: 405 });

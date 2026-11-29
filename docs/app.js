@@ -298,7 +298,7 @@ function tfSection(market, tf, a) {
       <td dir="ltr" data-live-price="${esc(p.symbol)}">${px(p.price)}</td>
       <td dir="ltr" data-live-pnl="${esc(p.symbol)}" data-side="${p.side}" data-entry="${p.entry}" data-qty="${p.qty_usd}">${signed(p.unrealized)}</td><td>${pnlPct(p.unrealized, p.qty_usd)}</td>
       <td>${duration(p.opened)}</td>
-      <td><button class="btn warn" onclick="controlCmd('/close ${market} ${tf} ${esc(p.symbol)}', this)">إغلاق الآن</button></td>
+      <td></td>
     </tr>`).join("") : `<tr><td colspan="9" class="dim">لا صفقات مفتوحة على هذا الإطار</td></tr>`;
 
   const toggle = a.paused
@@ -307,7 +307,7 @@ function tfSection(market, tf, a) {
 
   return `<div class="card" id="tf-${tf}">
     <div class="tfhead">
-      <h2 style="margin:0">إطار <span dir="ltr">${esc(tf)}</span> <span class="pill ${a.paused ? "off" : "on"}">${a.paused ? "متوقف" : "يعمل"}</span></h2>
+      <h2 style="margin:0">إطار <span dir="ltr">${esc(tf)}</span> <span class="pill ${a.paused || a.guard ? "off" : "on"}">${a.paused ? "متوقف" : (a.guard ? "حارس المخاطر: " + esc(a.guard.reason) : "يعمل")}</span></h2>${a.guard ? `<div class="dim" style="font-size:12.5px">${esc(a.guard.detail)} · لا دخول جديد${a.guard.until ? " حتى " + ts(a.guard.until) : " حتى تضغط تشغيل"}</div>` : ""}
       <div>${toggle}</div>
     </div>
     <div class="tfstats" style="margin-top:8px">
@@ -466,7 +466,7 @@ async function renderMarket(market) {
       <div class="dim" style="font-size:12.5px">${signed(pnl)} عن رأس المال · ${m.open_positions} صفقة مفتوحة · ${m.trades} مغلقة</div>
       <div style="margin-top:8px">
         <button class="btn ${m.paused ? "go" : "warn"}" onclick="controlCmd('/${m.paused ? "resume" : "pause"} ${market}', this)">${m.paused ? "▶ تشغيل الكل" : "⏸ إيقاف الكل"}</button>
-        <button class="btn warn" onclick="if(confirm('إعادة ضبط رصيد ${MARKET_AR[market]} للبداية؟'))controlCmd('/reset ${market}', this)">↺ إعادة ضبط الرصيد</button>
+        <span class="dim" style="font-size:12px">حارس المخاطر: خسارة يومية ${m.limits ? m.limits.daily_loss_pct : 3}% · ${m.limits ? m.limits.consec_losses : 4} خسائر متتالية (إيقاف ${m.limits ? m.limits.cooldown_h : 6} ساعات) · هبوط ${m.limits ? m.limits.drawdown_pct : 10}% من القمة (يدوي)${m.guard && m.guard.length ? " · مفعّل: " + esc(m.guard.join(", ")) : ""}</span>
       </div>
     </div>
     <div class="card"><h2>منحنى الرصيد <span class="pill">Equity</span></h2>
@@ -633,7 +633,7 @@ async function route() {
     if (view === "overview") await renderOverview();
     else if (view === "training") await renderTraining();
     else await renderMarket(view);
-    if (VAR) { document.querySelectorAll("button[onclick*=controlCmd]").forEach(b => b.remove()); document.querySelectorAll("a[href*=\"issues/new\"]").forEach(a => a.remove()); }
+    if (VAR) { document.querySelectorAll("button[onclick*=controlCmd]").forEach(b => { if (/\/(close|extend|reset)/.test(b.getAttribute("onclick"))) b.remove(); }); document.querySelectorAll("a[href*=\"issues/new\"]").forEach(a => a.remove()); }
   } catch (e) {
     const el = $("#view");
     if (el) el.innerHTML = '<div class="card err">تعذر تحميل البيانات — قد يكون أول تحديث لم يعمل بعد.</div>';

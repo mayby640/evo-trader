@@ -1,6 +1,15 @@
 // Backtest layer (evidence only: it never touches the live bot). Replays historical candles through the bot's OWN signal(),
 // fill model (spread + slippage), fees, ATR stop/target/trail and hold limit, with a random-entry baseline on the same data
 // and a look-ahead check. M = module built by scripts/mkmod.sh (single source of truth for the rules).
+// chronological split by time on the primary tf: dev = candles before T0, holdout = candles from T0 on (plus 300 earlier candles of warm-up context only: no trade can open before T0).
+// Genomes are never fitted to either part, so the holdout verdict stays an out-of-sample test; the gate file carries only the verdict and the sample size of the holdout.
+export function splitData(M, data, tf, frac = 0.6, W = 300) {
+  const ref = data[tf].BTCUSDT || Object.values(data[tf])[0]; const T0 = ref[Math.floor(ref.length * frac)].t; const dev = {}, hold = {};
+  for (const f of Object.keys(data)) { dev[f] = {}; hold[f] = {}; const ms = M.TF_MS[f]; for (const [sym, a] of Object.entries(data[f])) {
+    dev[f][sym] = a.filter(k => k.t + ms <= T0); // only candles fully closed before T0
+    const hs = a.filter(k => k.t >= T0 - (f === tf ? 60 : W) * ms); hold[f][sym] = hs; } }
+  return { T0, dev, hold };
+}
 export function makeEngine(M, data) { // data: { tf: { SYMBOL: [{t,o,h,l,c,v}] } }
   const W = 300, atrCache = new Map();
   const ftfOf = tf => M.FILTER_TF[tf] === "self" ? tf : M.FILTER_TF[tf];

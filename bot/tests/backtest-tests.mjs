@@ -1,6 +1,6 @@
 // backtester sanity: no look-ahead, peek control is caught, costs and stop/target mechanics applied
 import { execSync } from "child_process"; import path from "path";
-import { makeEngine } from "../../scripts/backtestlib.mjs";
+import { makeEngine, splitData } from "../../scripts/backtestlib.mjs";
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../.."); const B = `/tmp/bt-t-${process.pid}.js`, MM = `/tmp/bt-t-${process.pid}.mjs`;
 execSync(`node scripts/build.mjs ${B}`, { cwd: root, stdio: "pipe" }); execSync(`sh scripts/mkmod.sh ${B} ${MM}`, { cwd: root }); const M = await import(MM);
 let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log("FAIL " + m); } else console.log("ok " + m); };
@@ -14,5 +14,14 @@ const sig = {}; for (const sy of Object.keys(data[tf])) sig[sy] = data[tf][sy].m
 ok(t.every(x => ["stop", "target", "timeout"].includes(x.why)), "exits are stop/target/timeout");
 const st = t.filter(x => x.why === "stop"), tg = t.filter(x => x.why === "target"); ok(!st.length || st.every(x => x.net < 0), "stops lose after costs"); ok(!tg.length || tg.every(x => x.net < g.target_atr * 100), "target net bounded");
 const gated = e.simulate(g, tf, sig, true, 1e6); ok(gated.length === 0, "impossible cost gate blocks all");
+// hidden holdout: no leakage between the parts
+const sp = splitData(M, data, tf, 0.6); const hasOverlapTrade = () => { const he = makeEngine(M, sp.hold); const sg = {}; for (const sy of Object.keys(sp.hold[tf])) sg[sy] = sp.hold[tf][sy].map((_, i) => i >= 60 ? (i % 2 ? 1 : -1) : null); return he.simulate(g, tf, sg, false, 4).every(x => x.t >= sp.T0 - 1); };
+ok(Object.values(sp.dev[tf]).every(a => a.every(k => k.t + M.TF_MS[tf] <= sp.T0)), "dev has no candle closing after T0");
+ok(hasOverlapTrade(), "no holdout trade opens before T0");
+const d1 = JSON.stringify(makeEngine(M, sp.dev).evaluate(g, tf, { randomRuns: 3 }).variants.with_cost_gate.strategy);
+const data2 = JSON.parse(JSON.stringify(data)); for (const f of Object.keys(data2)) for (const sy of Object.keys(data2[f])) for (const k of data2[f][sy]) if (k.t >= sp.T0) { k.c *= 1.3; k.h *= 1.3; k.o *= 0.8; k.l *= 0.8; }
+const sp2 = splitData(M, data2, tf, 0.6); const d2 = JSON.stringify(makeEngine(M, sp2.dev).evaluate(g, tf, { randomRuns: 3 }).variants.with_cost_gate.strategy);
+ok(d1 === d2, "dev result independent of holdout candles");
+const W = await import("./worker.mjs"); ok(W.btGateOk({ genomes: { a: { verdict: "fail" }, b: { verdict: "weak" } } }, "a") === false && W.btGateOk({ genomes: { b: { verdict: "weak" } } }, "b") && W.btGateOk(null, "x") && W.btGateOk({ genomes: {} }, "x"), "only fail blocks promotion");
 rm(); function rm() { try { execSync(`rm -f ${B} ${MM}`); } catch {} }
 process.exit(fail ? 1 : 0);

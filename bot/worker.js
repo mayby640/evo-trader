@@ -144,6 +144,9 @@ const NEWS_EXIT_THR = 0.7; // closing an open position on news needs a strong, r
 function newsAdj(g, side, mood, boost) { if (mood === null || mood === undefined || !isFinite(mood)) return { veto: false, mult: 1, al: 0 }; const al = side * mood; const th = typeof g.news_conflict === "number" ? g.news_conflict : 0.4; return { veto: al <= -th, mult: 1 + (typeof boost === "number" ? boost : 0.5) * al, al }; }
 // lifecycle: no verdict before CULL_MIN_TRADES; eliminate only if net-negative after fees AND not better than the random baseline; promote only net-positive AND better than baseline
 const CULL_MIN_TRADES = 10;
+// backtest pre-filter (promotion only): docs/data/backtest-gate.json is built offline from a hidden holdout (last 40% of history). Only an explicit "fail" blocks promotion; unknown/weak/pass/missing never block.
+const BT_GATE_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/docs/data/backtest-gate.json";
+function btGateOk(gate, id) { const v = gate && gate.genomes && gate.genomes[id]; return !(v && v.verdict === "fail"); }
 function beatsRandom(tr, rb) { if (!rb || !(rb.random_trades >= 10) || rb.random_mean_pct === null || rb.random_mean_pct === undefined) return true; return tr.reduce((q, t) => q + t.pnl_pct, 0) / tr.length > rb.random_mean_pct; }
 const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 3, MIN_TRADES_PROMOTE = 30, PROMOTE_MARGIN = 0.5;
 const LLM_FEED_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/v4/llm-feed.json";
@@ -362,12 +365,12 @@ export class Bot {
         st.meta.llm_seen.push(m.ts); st.meta.llm_seen = st.meta.llm_seen.slice(-20); st.change_log.push({ ts: nowIso, type: "llm_inject", added, note: String(m.note || "").slice(0, 300) }); st.meta.llm_note = { ts: m.ts, note: String(m.note || "").slice(0, 600), opinion: String(m.opinion || "").slice(0, 900) }; st.dirty = true; } } catch (e) {}
     if (now - (st.meta.evo_at || 0) < EVOLVE_MS) return;
     st.meta.evo_at = now; st.dirty = true; st.promotions = st.promotions || []; const rbs = ((await this.s.storage.get("rbsum:" + market)) || {}).tfs || {}; st.meta.archive = st.meta.archive || [];
-    const tagged = tagLegacy(st); const r = mkRng(market + now); const events = []; if (tagged) { st.dirty = true; events.push("وسم " + tagged + " صفقة قديمة بالجينوم"); }
+    let btg = null; try { btg = await this.s.storage.get("btgate"); if (!btg || now - btg.at > 6 * 3600000) { const rr = await fetch(BT_GATE_URL, { headers: { "user-agent": "evo-cfbot" } }); if (rr.ok) { btg = { at: now, gate: await rr.json() }; await this.s.storage.put("btgate", btg); } } } catch (e) { /* no gate data: never blocks */ } const btGate = btg && btg.gate; const tagged = tagLegacy(st); const r = mkRng(market + now); const events = []; if (tagged) { st.dirty = true; events.push("وسم " + tagged + " صفقة قديمة بالجينوم"); }
     for (const tf of tfs) {
       const champId = (st.follows || {})[tf]; const members = st.gpop.filter(g => g.tf === tf);
       const score = g => { const tr = ownTrades(st, sh, tf, g.id, g.id === champId); return { f: fitness(tr), n: tr.length, tr }; };
       const ranked = members.map(g => Object.assign({ g }, score(g))).sort((a, b) => b.f - a.f);
-      const cur = ranked.find(x => x.g.id === champId); const best = ranked.find(x => x.g.id !== champId && x.n >= MIN_TRADES_PROMOTE && x.tr.slice(-10).reduce((q, t) => q + t.pnl_pct, 0) >= 0 && x.tr.reduce((q, t) => q + t.pnl_pct, 0) > 0 && beatsRandom(x.tr, rbs[tf])); // net positive after fees and better than the random baseline (when it has 10+ trades); >=30 trades and no recent degradation (last 10 trades not net negative)
+      const cur = ranked.find(x => x.g.id === champId); const best = ranked.find(x => x.g.id !== champId && x.n >= MIN_TRADES_PROMOTE && x.tr.slice(-10).reduce((q, t) => q + t.pnl_pct, 0) >= 0 && x.tr.reduce((q, t) => q + t.pnl_pct, 0) > 0 && beatsRandom(x.tr, rbs[tf]) && btGateOk(btGate, x.g.id)); // net positive after fees and better than the random baseline (when it has 10+ trades); >=30 trades and no recent degradation (last 10 trades not net negative)
       if (best && (!cur || best.f > cur.f + PROMOTE_MARGIN)) { st.follows[tf] = best.g.id; events.push("ترقية " + best.g.id + " إلى البطل على " + tf + " بدل " + champId); }
       // culling + breeding among non-champions: replace the weakest that have evidence (>=3 trades) or are stale, with mutants of the strongest
       const champNow = st.follows[tf]; const nonCh = ranked.filter(x => x.g.id !== champNow); const survivors = nonCh.slice(0, SURVIVORS_PER_TF).map(x => x.g);
@@ -909,7 +912,7 @@ export class Bot {
     if (u.pathname === "/last") return Response.json(await this.s.storage.get("last:" + market) || {});
     const st = await this.s.storage.get("st:" + market);
     if (!st) return Response.json({ missing: true }, { status: 404 });
-    return Response.json({ version: st.version, market, started: st.started, accounts: st.accounts, follows: st.follows, champions: st.follows, population: Object.values(st.genomes || {}), decisions_all: undefined, meta: { runs: st.meta.ticks, ticks: st.meta.ticks, errors: st.meta.errors, last_error: st.meta.last_error, last_run: st.meta.last_run }, decisions: st.decisions.slice(-120) });
+    return Response.json({ version: st.version, market, started: st.started, accounts: st.accounts, follows: st.follows, champions: st.follows, population: Object.values(st.genomes || {}), gpop: (st.gpop || []).filter(x => !x.retired), decisions_all: undefined, meta: { runs: st.meta.ticks, ticks: st.meta.ticks, errors: st.meta.errors, last_error: st.meta.last_error, last_run: st.meta.last_run }, decisions: st.decisions.slice(-120) });
   }
 }
 

@@ -1,0 +1,30 @@
+name: backtest-gate
+
+on:
+  schedule:
+    - cron: "37 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: evo-backtest-gate
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: backtest pre-filter (hidden holdout, promotion veto only)
+        run: node scripts/backtest-gate.mjs --runs 30
+      - name: commit
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add docs/data/backtest-gate.json
+          git diff --cached --quiet || { git commit -m "backtest-gate: refresh" && git pull --rebase -q && git push -q; }

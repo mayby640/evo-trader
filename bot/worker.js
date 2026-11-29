@@ -114,7 +114,7 @@ function validateLlmGenome(seed, tfs) { try { const tools = {}; for (const [n, p
 // ---------- news guard (public RSS -> keyword prefilter -> Workers AI classification -> close + block, paper only) ----------
 const NEWS_FEEDS = { crypto: ["https://www.coindesk.com/arc/outboundfeeds/rss/", "https://cointelegraph.com/rss"],
   forex: ["https://feeds.bbci.co.uk/news/business/rss.xml", "https://feeds.content.dowjones.io/public/rss/mw_marketpulse", "https://www.cnbc.com/id/10000664/device/rss/rss.html", "https://www.federalreserve.gov/feeds/press_all.xml"] };
-const NEWS_EVERY_MS = 10 * 60000, NEWS_BLOCK_MS = 4 * 3600000, NEWS_ALL_BLOCK_MS = 2 * 3600000, NEWS_MAX_AGE_MS = 3 * 3600000, NEWS_AI_DAILY_CAP = 150, NEWS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct";
+const NEWS_EVERY_MS = 10 * 60000, NEWS_BLOCK_MS = 24 * 3600000, NEWS_ALL_BLOCK_MS = 24 * 3600000, NEWS_MAX_AGE_MS = 3 * 3600000, NEWS_AI_DAILY_CAP = 150, NEWS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct";
 const RISK_RE = /\b(hack(ed|s)?|exploit(ed|s)?|breach|stolen|theft|ban(s|ned)?|lawsuit|sues?|sued|charges?|fraud|bankrupt\w*|insolven\w*|halt(ed|s)?|suspend\w*|depeg\w*|collaps\w*|crash\w*|plung\w*|emergency|sanction\w*|war|attack\w*|default\w*|rate (hike|cut)|intervention|downgrad\w*|delist\w*|rug ?pull|liquidat\w*)\b/i;
 const CRYPTO_ALIAS = { BTCUSDT: /bitcoin|\bbtc\b/i, ETHUSDT: /ethereum|\bether\b|\beth\b/i, BNBUSDT: /\bbnb\b|binance/i, SOLUSDT: /solana|\bsol\b/i, XRPUSDT: /\bxrp\b|ripple/i, DOGEUSDT: /dogecoin|\bdoge\b/i, ADAUSDT: /cardano|\bada\b/i, AVAXUSDT: /avalanche|\bavax\b/i, LINKUSDT: /chainlink|\blink\b/i, TRXUSDT: /\btron\b|\btrx\b/i, DOTUSDT: /polkadot|\bdot\b/i, LTCUSDT: /litecoin|\bltc\b/i, NEARUSDT: /\bnear\b/i, UNIUSDT: /uniswap|\buni\b/i, ATOMUSDT: /cosmos|\batom\b/i, SUIUSDT: /\bsui\b/i };
 const CCY_ALIAS = { USD: /dollar|\busd\b|\bfed\b|federal reserve|treasury/i, EUR: /\beuro\b|\beur\b|\becb\b|eurozone/i, GBP: /pound|sterling|\bgbp\b|bank of england|\bboe\b/i, JPY: /\byen\b|\bjpy\b|bank of japan|\bboj\b/i, AUD: /aussie|\baud\b|\brba\b|australia/i, CAD: /loonie|\bcad\b|bank of canada|\bboc\b|canada/i, CHF: /franc|\bchf\b|\bsnb\b|swiss/i, NZD: /kiwi|\bnzd\b|\brbnz\b|new zealand/i };
@@ -131,6 +131,10 @@ function parseAiAlerts(text, n, market) { let j; try { const m = String(text).ma
   const allowed = new Set((market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS)); const short = {}; for (const sy of allowed) short[sy.replace("USDT", "").replace("=X", "")] = sy;
   for (const a of (j.alerts || [])) { if (!a || a.risk !== "high" || !(a.i >= 1 && a.i <= n)) continue; const syms = []; for (const x of (a.symbols || [])) { const k = String(x).toUpperCase(); if (k === "ALL") syms.push("ALL"); else if (allowed.has(k)) syms.push(k); else if (short[k]) syms.push(short[k]); }
     if (syms.length) out.push({ i: a.i, symbols: [...new Set(syms)], reason: String(a.reason_ar || a.reason || "").slice(0, 200) }); } return out; }
+function parseAiClear(text, market) { let j; try { const m = String(text).match(/\{[\s\S]*\}/); j = JSON.parse(m ? m[0] : text); } catch (e) { return []; } const out = [];
+  const allowed = new Set((market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS)); const short = {}; for (const sy of allowed) short[sy.replace("USDT", "").replace("=X", "")] = sy;
+  for (const a of (j.clear || [])) { if (!a || a.safe !== true) continue; const syms = []; for (const x of (a.symbols || [])) { const k = String(x).toUpperCase(); if (k === "ALL") syms.push("ALL"); else if (allowed.has(k)) syms.push(k); else if (short[k]) syms.push(short[k]); }
+    if (syms.length) out.push({ symbols: [...new Set(syms)], reason: String(a.reason_ar || a.reason || "").slice(0, 200) }); } return out; }
 // LLM chain: the same providers/order as bot/llm.py (Gemini, Groq, OpenRouter, keyless Pollinations), then Workers AI as last fallback.
 // Keys are Worker secrets (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY); providers without a key are skipped. Never logged.
 const LLM_PROVIDERS = [
@@ -343,8 +347,19 @@ export class Bot {
     await Promise.all(feeds.map(async u => { try { const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 evo-cfbot" } }); nw.feeds = nw.feeds || {}; nw.feeds[u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 28)] = r.status; if (!r.ok) return; const its = parseRss(await r.text()); nw.feeds[u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 28)] += ":" + its.length; for (const it of its) { const id = hash32(it.title); if (nw.seen[id]) continue; nw.seen[id] = now; if (isFinite(it.ts) && now - it.ts > NEWS_MAX_AGE_MS) continue; fresh.push(it); } } catch (e) { out.news_feed_err = String(e).slice(0, 80); } }));
     for (const [k, t] of Object.entries(nw.seen)) if (now - t > 24 * 3600000) delete nw.seen[k];
     nw.fetched = fresh.length; const cand = fresh.filter(it => RISK_RE.test(it.title)).slice(0, 12); out.news = { fresh: fresh.length, cand: cand.length };
-    if (!cand.length) return;
     const day = cairoDay(now); if (nw.ai_day !== day) { nw.ai_day = day; nw.ai_calls = 0; }
+    // lift check: new non-risk headlines about a blocked symbol; the LLM alone decides whether the block is lifted (no successful LLM answer = block stays)
+    const blockedNow = Object.entries(nw.blocks).filter(([, b]) => b.until > now).map(([k]) => k); const wholeBlocked = blockedNow.includes("ALL");
+    const candSet = new Set(cand); const review = blockedNow.length ? fresh.filter(it => !candSet.has(it) && (wholeBlocked || newsSymbols(market, it.title).some(x => blockedNow.includes(x)))).slice(0, 12) : [];
+    if (review.length && nw.ai_calls < NEWS_AI_DAILY_CAP) { nw.ai_calls++;
+      const bl = blockedNow.map(k => k + " (" + ((nw.blocks[k] || {}).title || "").slice(0, 100) + ")").join("; ");
+      const pr2 = "You are a risk filter for a paper trading bot. Market: " + market + ". Trading is currently blocked for these symbols because of earlier bad news: " + bl + ". Below are NEW headlines. For each blocked symbol (or ALL), say safe=true ONLY if the new headlines clearly show the risk has passed, been resolved, or turned positive for that symbol. If unclear, unrelated, or still negative, omit it. Reply with JSON only: {\"clear\":[{\"symbols\":[\"BTC\"],\"safe\":true,\"reason_ar\":\"short Arabic reason\"}]}.\n" + review.map((c, i) => (i + 1) + ". " + c.title).join("\n");
+      try { const r = await (this.llmFn || llmChat)(this.env, pr2, 500); out.news.lift_ai = "ok:" + r.provider; nw.ai_last = { ts: nowIso, provider: r.provider };
+        for (const c of parseAiClear(r.text, market)) { const lifted = c.symbols.filter(x => nw.blocks[x] && nw.blocks[x].until > now); if (!lifted.length) continue; for (const x of lifted) delete nw.blocks[x];
+          nw.log = (nw.log || []).concat([{ ts: nowIso, market, symbols: lifted, reason: c.reason, lifted: true }]).slice(-30);
+          st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "news_unblock", note: lifted.join(",") + ": " + c.reason }]).slice(-100); out.news_unblock = (out.news_unblock || []).concat(lifted); st.dirty = true; }
+      } catch (e) { out.news.lift_ai = "err:" + String(e).slice(0, 100); } }
+    if (!cand.length) return;
     if (nw.ai_calls >= NEWS_AI_DAILY_CAP) { out.news.ai = "daily-cap"; return; }
     nw.ai_calls++;
     const symList = (market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS).map(x => x.replace("USDT", "").replace("=X", "")).join(",");
@@ -353,7 +368,7 @@ export class Bot {
     for (const al of alerts) { const title = cand[al.i - 1].title; const wholeMarket = al.symbols.includes("ALL"); const targets = wholeMarket ? ["ALL"] : al.symbols;
       let closedN = 0; for (const sym of targets) { nw.blocks[sym] = { until: now + (sym === "ALL" ? NEWS_ALL_BLOCK_MS : NEWS_BLOCK_MS), reason: al.reason, title, ts: nowIso };
         if (sym !== "ALL" && open) for (const [tf, acct] of Object.entries(st.accounts)) for (const pos of [...acct.positions]) { if (pos.symbol !== sym) continue; const q = qs[sym]; if (!q || q.stale) continue; const rec = closePos(acct, pos, q, "news-guard", nowIso); closedN++; st.decisions.push({ ts: nowIso, kind: "exit", market, tf, symbol: sym, side: rec.side, role: "champion", reason: "news-guard", pnl: rec.pnl, why: "إغلاق بسبب خبر: " + al.reason }); } }
-      const entry = { ts: nowIso, market, symbols: targets, title, reason: al.reason, closed: closedN, blocked_hours: wholeMarket ? NEWS_ALL_BLOCK_MS / 3600000 : NEWS_BLOCK_MS / 3600000 }; nw.log = (nw.log || []).concat([entry]).slice(-30);
+      const entry = { ts: nowIso, market, symbols: targets, title, reason: al.reason, closed: closedN, blocked_hours: "until-LLM-clears (max 24h)" }; nw.log = (nw.log || []).concat([entry]).slice(-30);
       st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "news_guard", note: targets.join(",") + ": " + al.reason + " (أُغلقت " + closedN + ")" }]).slice(-100); out.news_alert = (out.news_alert || []).concat([targets.join(",")]); st.dirty = true; }
   }
   async tick(market) {

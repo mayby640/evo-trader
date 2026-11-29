@@ -40,6 +40,13 @@ st=store.get("st:crypto"); st.news.ai_calls=150; st.news.ai_day=new Date(Date.no
 st=store.get("st:crypto"); const mp=Object.entries(st.accounts).flatMap(([tf,a])=>a.positions.map(p=>[tf,p.symbol]))[0];
 if(mp){ const before=Object.values(st.accounts).flatMap(a=>a.positions).length; await b.fetch(new Request(`https://do/control?market=crypto&action=close&tf=${mp[0]}&symbol=${mp[1]}`)); r=await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(Object.values(st.accounts).flatMap(a=>a.positions).length,before-1); assert(Object.values(st.accounts).flatMap(a=>a.closed).some(t=>t.reason==="manual-close")); }
 let bad=await b.fetch(new Request("https://do/control?market=crypto&action=close&tf=1h")); assert.equal(bad.status,400);
+// lift: LLM alone decides; failure keeps the block; unrelated headline never reaches the LLM
+{ st=store.get("st:crypto"); st.news.blocks.BTCUSDT={until:Date.now()+3600000,reason:"x",title:"Bitcoin exchange hacked",ts:new Date().toISOString()}; st.news.ai_calls=0; st.news.last=0; store.set("st:crypto",st);
+  const mk=t=>`<rss><channel><item><title>${t}</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
+  const n0=aiCalls; mockXml=mk("Ethereum upgrade goes live smoothly"); r=await b.tick("crypto"); assert.equal(aiCalls,n0); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
+  aiAnswer="THROW"; st=store.get("st:crypto"); st.news.last=0; store.set("st:crypto",st); mockXml=mk("Bitcoin exchange restores withdrawals, funds safe"); r=await b.tick("crypto"); assert(/^err/.test(r.news.lift_ai)); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
+  aiAnswer='{"clear":[{"symbols":["BTC"],"safe":true,"reason_ar":"المنصة استعادت السحب"}]}'; st=store.get("st:crypto"); st.news.last=0; store.set("st:crypto",st); mockXml=mk("Bitcoin exchange completes recovery, all funds returned"); r=await b.tick("crypto"); st=store.get("st:crypto");
+  assert.deepEqual(r.news_unblock,["BTCUSDT"]); assert(!newsBlocked(st,"BTCUSDT",Date.now())); assert(st.change_log.some(c=>c.type==="news_unblock")); }
 console.log("NEWS INTEGRATION OK"); globalThis.fetch=realFetch;
 
 // chain unit tests: skips keyless-missing providers, falls through errors, ends on Workers AI

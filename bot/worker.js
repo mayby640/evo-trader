@@ -111,6 +111,45 @@ function validateLlmGenome(seed, tfs) { try { const tools = {}; for (const [n, p
   if (Object.keys(tools).length < MIN_AGREE) return null; const g = { tools, source: "llm", gen: 0, trail: !!seed.trail, max_hold: [48, 96, 192, 384].includes(seed.max_hold) ? seed.max_hold : 96, tf: tfs.includes(seed.tf) ? seed.tf : null };
   for (const [k, [lo, hi]] of Object.entries(GBOUNDS)) g[k] = typeof seed[k] === "number" ? rnd(Math.min(hi, Math.max(lo, seed[k])), 3) : rnd((lo + hi) / 2, 3); return g.tf ? g : null; } catch (e) { return null; } }
 
+// ---------- news guard (public RSS -> keyword prefilter -> Workers AI classification -> close + block, paper only) ----------
+const NEWS_FEEDS = { crypto: ["https://www.coindesk.com/arc/outboundfeeds/rss/", "https://cointelegraph.com/rss"],
+  forex: ["https://feeds.bbci.co.uk/news/business/rss.xml", "https://feeds.content.dowjones.io/public/rss/mw_marketpulse", "https://www.cnbc.com/id/10000664/device/rss/rss.html", "https://www.federalreserve.gov/feeds/press_all.xml"] };
+const NEWS_EVERY_MS = 10 * 60000, NEWS_BLOCK_MS = 4 * 3600000, NEWS_ALL_BLOCK_MS = 2 * 3600000, NEWS_MAX_AGE_MS = 3 * 3600000, NEWS_AI_DAILY_CAP = 150, NEWS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct";
+const RISK_RE = /\b(hack(ed|s)?|exploit(ed|s)?|breach|stolen|theft|ban(s|ned)?|lawsuit|sues?|sued|charges?|fraud|bankrupt\w*|insolven\w*|halt(ed|s)?|suspend\w*|depeg\w*|collaps\w*|crash\w*|plung\w*|emergency|sanction\w*|war|attack\w*|default\w*|rate (hike|cut)|intervention|downgrad\w*|delist\w*|rug ?pull|liquidat\w*)\b/i;
+const CRYPTO_ALIAS = { BTCUSDT: /bitcoin|\bbtc\b/i, ETHUSDT: /ethereum|\bether\b|\beth\b/i, BNBUSDT: /\bbnb\b|binance/i, SOLUSDT: /solana|\bsol\b/i, XRPUSDT: /\bxrp\b|ripple/i, DOGEUSDT: /dogecoin|\bdoge\b/i, ADAUSDT: /cardano|\bada\b/i, AVAXUSDT: /avalanche|\bavax\b/i, LINKUSDT: /chainlink|\blink\b/i, TRXUSDT: /\btron\b|\btrx\b/i, DOTUSDT: /polkadot|\bdot\b/i, LTCUSDT: /litecoin|\bltc\b/i, NEARUSDT: /\bnear\b/i, UNIUSDT: /uniswap|\buni\b/i, ATOMUSDT: /cosmos|\batom\b/i, SUIUSDT: /\bsui\b/i };
+const CCY_ALIAS = { USD: /dollar|\busd\b|\bfed\b|federal reserve|treasury/i, EUR: /\beuro\b|\beur\b|\becb\b|eurozone/i, GBP: /pound|sterling|\bgbp\b|bank of england|\bboe\b/i, JPY: /\byen\b|\bjpy\b|bank of japan|\bboj\b/i, AUD: /aussie|\baud\b|\brba\b|australia/i, CAD: /loonie|\bcad\b|bank of canada|\bboc\b|canada/i, CHF: /franc|\bchf\b|\bsnb\b|swiss/i, NZD: /kiwi|\bnzd\b|\brbnz\b|new zealand/i };
+function parseRss(xml) { const out = []; const items = String(xml).match(/<item[\s>][\s\S]*?<\/item>/gi) || [];
+  for (const it of items.slice(0, 40)) { const t = (it.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1]; if (!t) continue; const d = (it.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i) || it.match(/<dc:date[^>]*>([\s\S]*?)<\/dc:date>/i) || [])[1];
+    const title = t.replace(/<!\[CDATA\[|\]\]>/g, "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&#8217;|&#39;/g, "'").replace(/&quot;/g, '"').trim().slice(0, 200); out.push({ title, ts: d ? Date.parse(d) : NaN }); } return out; }
+function hash32(str) { let h = 2166136261; for (const ch of str) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); }
+function newsSymbols(market, title) { const syms = market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS; const hit = [];
+  if (market === "crypto") { for (const [sym, re] of Object.entries(CRYPTO_ALIAS)) if (re.test(title)) hit.push(sym); }
+  else { for (const [c, re] of Object.entries(CCY_ALIAS)) if (re.test(title)) for (const sym of syms) if (sym.includes(c) && !hit.includes(sym)) hit.push(sym); }
+  return hit; }
+function newsBlocked(st, sym, now) { const b = st.news && st.news.blocks; if (!b) return false; const x = b[sym], y = b.ALL; return !!((x && x.until > now) || (y && y.until > now)); }
+function parseAiAlerts(text, n, market) { let j; try { const m = String(text).match(/\{[\s\S]*\}/); j = JSON.parse(m ? m[0] : text); } catch (e) { return []; } const out = [];
+  const allowed = new Set((market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS)); const short = {}; for (const sy of allowed) short[sy.replace("USDT", "").replace("=X", "")] = sy;
+  for (const a of (j.alerts || [])) { if (!a || a.risk !== "high" || !(a.i >= 1 && a.i <= n)) continue; const syms = []; for (const x of (a.symbols || [])) { const k = String(x).toUpperCase(); if (k === "ALL") syms.push("ALL"); else if (allowed.has(k)) syms.push(k); else if (short[k]) syms.push(short[k]); }
+    if (syms.length) out.push({ i: a.i, symbols: [...new Set(syms)], reason: String(a.reason_ar || a.reason || "").slice(0, 200) }); } return out; }
+// LLM chain: the same providers/order as bot/llm.py (Gemini, Groq, OpenRouter, keyless Pollinations), then Workers AI as last fallback.
+// Keys are Worker secrets (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY); providers without a key are skipped. Never logged.
+const LLM_PROVIDERS = [
+  { name: "gemini", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: "GEMINI_API_KEY", model: "gemini-2.5-flash" },
+  { name: "groq", base: "https://api.groq.com/openai/v1", key: "GROQ_API_KEY", model: "openai/gpt-oss-120b" },
+  { name: "openrouter", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", model: "openrouter/free" },
+  { name: "pollinations", base: "https://text.pollinations.ai/openai", key: "", model: "openai" }];
+async function llmChat(env, prompt, maxTokens) {
+  const errs = [];
+  for (const pr of LLM_PROVIDERS) {
+    const key = pr.key ? (env && env[pr.key]) : ""; if (pr.key && !key) continue;
+    try { const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000);
+      const r = await fetch(pr.base + "/chat/completions", { method: "POST", signal: ctl.signal, headers: Object.assign({ "content-type": "application/json" }, key ? { authorization: "Bearer " + key } : {}), body: JSON.stringify({ model: pr.model, messages: [{ role: "user", content: prompt }], max_tokens: maxTokens, temperature: 0.2 }) }); clearTimeout(to);
+      if (!r.ok) { errs.push(pr.name + ":" + r.status); continue; }
+      const j = await r.json(); const t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content; if (t) return { text: t, provider: pr.name }; errs.push(pr.name + ":empty");
+    } catch (e) { errs.push(pr.name + ":" + String(e).slice(0, 30)); } }
+  if (env && env.AI) { try { const r = await env.AI.run(NEWS_AI_MODEL, { messages: [{ role: "user", content: prompt }], max_tokens: maxTokens }); const t = r && (r.response || r.result); if (t) return { text: typeof t === "string" ? t : JSON.stringify(t), provider: "workers-ai" }; errs.push("workers-ai:empty"); } catch (e) { errs.push("workers-ai:" + String(e).slice(0, 30)); } }
+  throw new Error("all providers failed " + errs.join(","));
+}
 // ---------- risk guard (main accounts only; blocks NEW entries, open positions keep their stop/target) ----------
 const GUARD = { daily_loss_pct: 3, consec_losses: 4, cooldown_h: 6, drawdown_pct: 10 };
 function cairoDay(ms) { return new Date(ms + 2 * 3600000).toISOString().slice(0, 10); }
@@ -193,13 +232,13 @@ function buildDash(st, qs, now, nowIso, market) {
       if (q) { px = q.mid; ex = exitFillM(market, p.symbol, p.side, q); const gross = p.side * (ex - p.entry) / p.entry * p.qty_usd; const sw = market === "forex" ? fxSwapUsd(p.symbol, p.side, p.qty_usd, p.entry, rolloversCrossed(p.opened, nowIso)) : 0; u = rnd(gross - p.qty_usd * (p.fee || 0) * 2 + sw, 2); unreal += u; }
       positions.push({ market, tf, symbol: p.symbol, side: p.side, entry: p.entry, stop: p.stop, target: p.target, qty_usd: p.qty_usd, opened: p.opened, price: px, exit_price: ex, unrealized: u, tools: p.tools || [], stale: !q || !!q.stale, hold_candles: heldCandles(p, tf, now), max_hold: p.max_hold, tf_ms: TF_MS[tf], fee: p.fee }); }
     const w = a.closed.filter(t => t.pnl > 0).length; const g = (st.genomes || {})[tf];
-    accounts[tf] = { paused: !!a.paused, guard: (a.guard && (a.guard.until === null || a.guard.until > now)) ? { reason: a.guard.reason, detail: a.guard.detail, ts: a.guard.ts, until: a.guard.until ? iso(a.guard.until) : null } : null, limits: GUARD, balance: rnd(a.balance, 2), pnl_total: rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2), trades: a.closed.length, wins: w, losses: a.closed.length - w, winrate: a.closed.length ? rnd(w / a.closed.length * 100, 1) : 0, open: a.positions.length, unrealized: rnd(unreal, 2), signals: [], champion: g ? { id: g.id, gen: g.gen || 0, tools: Object.keys(g.tools).sort(), source: "champion" } : null };
+    accounts[tf] = { paused: !!a.paused, guard: (a.guard && (a.guard.until === null || a.guard.until > now)) ? { reason: a.guard.reason, detail: a.guard.detail, ts: a.guard.ts, until: a.guard.until ? iso(a.guard.until) : null } : null, limits: GUARD,  balance: rnd(a.balance, 2), pnl_total: rnd(a.closed.reduce((x, t) => x + t.pnl, 0), 2), trades: a.closed.length, wins: w, losses: a.closed.length - w, winrate: a.closed.length ? rnd(w / a.closed.length * 100, 1) : 0, open: a.positions.length, unrealized: rnd(unreal, 2), signals: [], champion: g ? { id: g.id, gen: g.gen || 0, tools: Object.keys(g.tools).sort(), source: "champion" } : null };
     bal += a.balance; unrealT += unreal; open += a.positions.length; trades += a.closed.length; wins += w; }
   const equity = rnd(bal + unrealT, 2);
   const ledger = []; for (const [tf, a] of Object.entries(st.accounts)) for (const t of a.closed) ledger.push(Object.assign({ tf, market }, t));
   ledger.sort((x, y) => (x.closed || "").localeCompare(y.closed || ""));
   return { generated: nowIso, equity,
-    summary: { market, paused: Object.values(st.accounts).length > 0 && Object.values(st.accounts).every(x => x.paused), guard: Object.entries(st.accounts).filter(([, x]) => x.guard && (x.guard.until === null || x.guard.until > now)).map(([tf, x]) => tf + ':' + x.guard.reason), limits: GUARD, started: st.started, equity, balance: rnd(bal, 2), unrealized: rnd(unrealT, 2), open_positions: open, trades, wins, winrate: trades ? rnd(wins / trades * 100, 1) : 0, runs: st.meta.ticks, population: Object.keys(st.genomes || {}).length, generation: 0, llm_injected: 0, accounts, positions, decisions: (st.decisions || []).slice(-120), learning: {} },
+    summary: { market, paused: Object.values(st.accounts).length > 0 && Object.values(st.accounts).every(x => x.paused), guard: Object.entries(st.accounts).filter(([, x]) => x.guard && (x.guard.until === null || x.guard.until > now)).map(([tf, x]) => tf + ':' + x.guard.reason), limits: GUARD, news: st.news ? { blocks: Object.entries(st.news.blocks || {}).filter(([, b]) => b.until > now).map(([k, b]) => ({ symbol: k, until: iso(b.until), reason: b.reason })), log: (st.news.log || []).slice(-5), fetched: st.news.fetched || 0, feeds: st.news.feeds || {}, ai_last: st.news.ai_last || null, ai_calls_today: st.news.ai_calls || 0 } : null, started: st.started, equity, balance: rnd(bal, 2), unrealized: rnd(unrealT, 2), open_positions: open, trades, wins, winrate: trades ? rnd(wins / trades * 100, 1) : 0, runs: st.meta.ticks, population: Object.keys(st.genomes || {}).length, generation: 0, llm_injected: 0, accounts, positions, decisions: (st.decisions || []).slice(-120), learning: {} },
     ledger: ledger.slice(-300) };
 }
 
@@ -296,6 +335,27 @@ export class Bot {
     if (Object.keys(ent).length) await this.s.storage.put(ent);
     const ids = Object.keys(sh); if (!old || old.length !== ids.length) await this.s.storage.put("shidx:" + market, ids);
   }
+  async newsGuard(st, market, qs, now, nowIso, out, open) {
+    st.news = st.news || { seen: {}, blocks: {}, log: [], ai_day: "", ai_calls: 0, last: 0 };
+    const nw = st.news; for (const [k, b] of Object.entries(nw.blocks)) if (b.until < now - 3600000) delete nw.blocks[k];
+    if (now - nw.last < NEWS_EVERY_MS) return; nw.last = now; st.dirty = true;
+    const feeds = NEWS_FEEDS[market] || []; const fresh = [];
+    await Promise.all(feeds.map(async u => { try { const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 evo-cfbot" } }); nw.feeds = nw.feeds || {}; nw.feeds[u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 28)] = r.status; if (!r.ok) return; const its = parseRss(await r.text()); nw.feeds[u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 28)] += ":" + its.length; for (const it of its) { const id = hash32(it.title); if (nw.seen[id]) continue; nw.seen[id] = now; if (isFinite(it.ts) && now - it.ts > NEWS_MAX_AGE_MS) continue; fresh.push(it); } } catch (e) { out.news_feed_err = String(e).slice(0, 80); } }));
+    for (const [k, t] of Object.entries(nw.seen)) if (now - t > 24 * 3600000) delete nw.seen[k];
+    nw.fetched = fresh.length; const cand = fresh.filter(it => RISK_RE.test(it.title)).slice(0, 12); out.news = { fresh: fresh.length, cand: cand.length };
+    if (!cand.length) return;
+    const day = cairoDay(now); if (nw.ai_day !== day) { nw.ai_day = day; nw.ai_calls = 0; }
+    if (nw.ai_calls >= NEWS_AI_DAILY_CAP) { out.news.ai = "daily-cap"; return; }
+    nw.ai_calls++;
+    const symList = (market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS).map(x => x.replace("USDT", "").replace("=X", "")).join(",");
+    const prompt = "You are a risk filter for a paper trading bot. Market: " + market + ". Tradable symbols: " + symList + ". For each numbered headline decide if it is HIGH immediate risk (hack, exploit, ban, major lawsuit, exchange failure, depeg, emergency policy move, sanctions, war shock, surprise central bank move) for specific symbols, or low. Be conservative: routine news, opinions, price analysis and small events are low. Reply with JSON only: {\"alerts\":[{\"i\":1,\"symbols\":[\"BTC\"],\"risk\":\"high\",\"reason_ar\":\"short Arabic reason\"}]}. Use symbols [\"ALL\"] only if the whole market is hit. Omit low items.\n" + cand.map((c, i) => (i + 1) + ". " + c.title).join("\n");
+    let alerts = []; try { const r = await (this.llmFn || llmChat)(this.env, prompt, 500); alerts = parseAiAlerts(r.text, cand.length, market); out.news.ai = "ok:" + r.provider; nw.ai_last = { ts: nowIso, provider: r.provider }; } catch (e) { out.news.ai = "err:" + String(e).slice(0, 120); return; }
+    for (const al of alerts) { const title = cand[al.i - 1].title; const wholeMarket = al.symbols.includes("ALL"); const targets = wholeMarket ? ["ALL"] : al.symbols;
+      let closedN = 0; for (const sym of targets) { nw.blocks[sym] = { until: now + (sym === "ALL" ? NEWS_ALL_BLOCK_MS : NEWS_BLOCK_MS), reason: al.reason, title, ts: nowIso };
+        if (sym !== "ALL" && open) for (const [tf, acct] of Object.entries(st.accounts)) for (const pos of [...acct.positions]) { if (pos.symbol !== sym) continue; const q = qs[sym]; if (!q || q.stale) continue; const rec = closePos(acct, pos, q, "news-guard", nowIso); closedN++; st.decisions.push({ ts: nowIso, kind: "exit", market, tf, symbol: sym, side: rec.side, role: "champion", reason: "news-guard", pnl: rec.pnl, why: "إغلاق بسبب خبر: " + al.reason }); } }
+      const entry = { ts: nowIso, market, symbols: targets, title, reason: al.reason, closed: closedN, blocked_hours: wholeMarket ? NEWS_ALL_BLOCK_MS / 3600000 : NEWS_BLOCK_MS / 3600000 }; nw.log = (nw.log || []).concat([entry]).slice(-30);
+      st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "news_guard", note: targets.join(",") + ": " + al.reason + " (أُغلقت " + closedN + ")" }]).slice(-100); out.news_alert = (out.news_alert || []).concat([targets.join(",")]); st.dirty = true; }
+  }
   async tick(market) {
     if (this.busy[market]) return { skipped: "busy" }; this.busy[market] = true;
     const t0 = Date.now(); const out = { market };
@@ -312,13 +372,15 @@ export class Bot {
       // 1) per-minute watch of own open positions
       const closed = open ? watch(st, qs, now, nowIso) : []; out.closed = closed.map(c => c.tf + ":" + c.symbol + ":" + c.reason);
       for (const c of closed) { st.decisions.push({ ts: nowIso, kind: "exit", market, tf: c.tf, symbol: c.symbol, side: c.side, role: "champion", genome: (st.follows || {})[c.tf], reason: c.reason, pnl: c.pnl, fees: c.fees, qty_usd: c.qty_usd, entry: c.entry, exit: c.exit, why: "خروج بسبب " + c.reason + " — الصافي " + c.pnl + "$ (عمولة " + c.fees + "$)" }); }
+      try { await this.newsGuard(st, market, qs, now, nowIso, out, open); } catch (e) { out.news_err = String(e).slice(0, 120); }
       // 2) entries on fresh candles (bounded work per tick)
       let tasks = 0; const cache = {}; out.opened = [];
       const first = !st.meta.initialised;
       const tfOrder = TF_ORDER.filter(t => st.accounts[t]);
       try { // owner commands queued by /control, then guard evaluation
         const ctl = (await this.s.storage.get("ctl:" + market)) || [];
-        for (const c of ctl) { const tfs2 = c.tf ? [c.tf] : tfOrder; for (const tf of tfs2) { const a = st.accounts[tf]; if (!a) continue;
+        for (const c of ctl) { if (c.action === "close") { const a = st.accounts[c.tf]; const pos = a && a.positions.find(p => p.symbol === c.symbol); const q = pos && qs[c.symbol]; if (pos && q && !q.stale && open) { const rec = closePos(a, pos, q, "manual-close", nowIso); st.decisions.push({ ts: nowIso, kind: "exit", market, tf: c.tf, symbol: c.symbol, side: rec.side, role: "champion", reason: "manual-close", pnl: rec.pnl, why: "إغلاق يدوي من المالك" }); st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: "close " + market + " " + c.tf + " " + c.symbol }]).slice(-100); st.dirty = true; } else out.close_skipped = c.tf + ":" + c.symbol; continue; }
+          const tfs2 = c.tf ? [c.tf] : tfOrder; for (const tf of tfs2) { const a = st.accounts[tf]; if (!a) continue;
           if (c.action === "pause") a.paused = true; else if (c.action === "resume") { a.paused = false; a.guard = null; a.guard_ack = (a.closed.length ? a.closed[a.closed.length - 1].closed : "") || ""; a.peak = a.balance; }
           st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: c.action + " " + market + " " + tf }]).slice(-100); } st.dirty = true; }
         if (ctl.length) await this.s.storage.delete("ctl:" + market);
@@ -339,7 +401,7 @@ export class Bot {
             fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await kfn(sym, ftf)));
           } catch (e) { out.kerr = String(e); st.meta.last_candle[key] = null; continue; }
           if (kl.length < 60) continue;
-          if (acct.positions.some(p => p.symbol === sym) || acct.positions.length >= MAX_POSITIONS || acct.paused || (acct.guard && (acct.guard.until === null || acct.guard.until > now))) continue;
+          if (newsBlocked(st, sym, now) || acct.positions.some(p => p.symbol === sym) || acct.positions.length >= MAX_POSITIONS || acct.paused || (acct.guard && (acct.guard.until === null || acct.guard.until > now))) continue;
           const [side, score, agreeing] = signal(g, kl, fkl); if (side === null) continue;
           const q = qs[sym]; if (!q || q.stale) continue;
           const a = curAtr(kl); const qty = rnd(acct.balance * g.size_pct, 2); if (qty < 5) continue;
@@ -396,8 +458,8 @@ export class Bot {
     const u = new URL(req.url); const market = u.searchParams.get("market") || "crypto";
     if (u.pathname === "/tick") { const r = await this.tick(market); await this.s.storage.put("last:" + market, { at: iso(Date.now()), r }); return Response.json(r); }
     if (u.pathname === "/mark") { await this.s.storage.put("mark", { at: u.searchParams.get("at"), err: u.searchParams.get("err"), now: iso(Date.now()) }); return Response.json({}); }
-    if (u.pathname === "/control") { const act = u.searchParams.get("action"), tf = u.searchParams.get("tf") || null; if (!["pause", "resume"].includes(act) || !["crypto", "forex"].includes(market)) return Response.json({ error: "bad" }, { status: 400 });
-      const q = (await this.s.storage.get("ctl:" + market)) || []; q.push({ action: act, tf, at: iso(Date.now()) }); await this.s.storage.put("ctl:" + market, q.slice(-20)); return Response.json({ ok: true, queued: act, market, tf }); }
+    if (u.pathname === "/control") { const act = u.searchParams.get("action"), tf = u.searchParams.get("tf") || null; const sym = u.searchParams.get("symbol") || null; if (!["pause", "resume", "close"].includes(act) || !["crypto", "forex"].includes(market) || (act === "close" && (!tf || !sym || !/^[A-Za-z0-9=]{3,12}$/.test(sym)))) return Response.json({ error: "bad" }, { status: 400 });
+      const q = (await this.s.storage.get("ctl:" + market)) || []; q.push({ action: act, tf, symbol: sym, at: iso(Date.now()) }); await this.s.storage.put("ctl:" + market, q.slice(-20)); return Response.json({ ok: true, queued: act, market, tf }); }
     if (u.pathname === "/dash") return Response.json(await this.s.storage.get("dash:" + market) || { missing: true });
     if (u.pathname === "/shadow") return Response.json(await this.s.storage.get("shdash:" + market) || { missing: true });
     if (u.pathname === "/lastmark") return Response.json(await this.s.storage.get("mark") || {});
@@ -417,7 +479,7 @@ export default {
     if (u.pathname === "/shadow") { const r = await stub.fetch("https://do/shadow?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json", "cache-control": "no-store" } }); }
     if (u.pathname === "/dash") { const r = await stub.fetch("https://do/dash?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/control" && req.method === "POST") { const k = req.headers.get("x-ctrl-key") || ""; const want = env.CTRL_KEY || ""; let diff = k.length === want.length && want.length > 20 ? 0 : 1; for (let i = 0; i < Math.max(k.length, want.length); i++) diff |= (k.charCodeAt(i) || 0) ^ (want.charCodeAt(i) || 0); if (diff) return new Response("forbidden", { status: 403 });
-      const r = await stub.fetch("https://do/control?market=" + (u.searchParams.get("market") || "") + "&action=" + (u.searchParams.get("action") || "") + (u.searchParams.get("tf") ? "&tf=" + u.searchParams.get("tf") : "")); return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } }); }
+      const r = await stub.fetch("https://do/control?market=" + (u.searchParams.get("market") || "") + "&action=" + (u.searchParams.get("action") || "") + (u.searchParams.get("tf") ? "&tf=" + u.searchParams.get("tf") : "") + (u.searchParams.get("symbol") ? "&symbol=" + encodeURIComponent(u.searchParams.get("symbol")) : "")); return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } }); }
     if (u.pathname === "/mark") { const r = await stub.fetch("https://do/lastmark"); return new Response(r.body, { headers: CORS }); }
     if (u.pathname === "/status") { const r = await stub.fetch("https://do/last?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/tick" && u.searchParams.get("dry")) return new Response("use cron", { status: 405 });

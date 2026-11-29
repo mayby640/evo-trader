@@ -105,7 +105,7 @@ function effMood(st, sym, now, market) { const own = moodOf(st, sym, now); const
 function corrGroup(market, sym, side) { if (market === "crypto") return "c:" + side; const u = usdSign(sym); return u ? "usd:" + (u * side) : "s:" + sym + side; }
 function floorOk(fday) { return !(fday.cand >= FLOOR_MIN_CAND && fday.blk / fday.cand > FLOOR_MAX_BLOCK); }
 // one pure decision for a technical entry candidate: returns {ok, f (filter that blocked), mult, bypass}
-function entryFilters(o) { const { g, side, mood, evs, market, sym, now, atrFrac, fday, used, boost } = o; const na = newsAdj(g, side, mood, boost); if (o.costp > 0 && o.tgt < COST_MULT * o.costp) return { ok: false, f: "cost", mult: 1, na, es: null, grp: corrGroup(market, sym, side) }; const es = eventState(evs, market, sym, now, side, atrFrac); const grp = corrGroup(market, sym, side);
+function entryFilters(o) { const { g, side, mood, evs, market, sym, now, atrFrac, fday, used, boost } = o; const na = newsAdj(g, side, mood, boost); if (o.costp > 0 && o.tgt < (o.cmult || COST_MULT) * o.costp) return { ok: false, f: "cost", mult: 1, na, es: null, grp: corrGroup(market, sym, side) }; const es = eventState(evs, market, sym, now, side, atrFrac); const grp = corrGroup(market, sym, side);
   let f = null; if (na.veto) f = "news"; else if (es && (es.st === "pre" || es.st === "pause" || es.st === "dir-wrong")) f = "event"; else if ((used[grp] || 0) >= CORR_CAP[market]) f = "corr";
   const soft = floorOk(fday); if (f && !soft) return { ok: true, f: null, bypass: f, mult: na.mult * (f === "news" ? 0.5 : 1), na, es, grp };
   if (f) return { ok: false, f, mult: na.mult, na, es, grp }; return { ok: true, f: null, mult: na.mult * (es && es.st === "dir-ok" ? 1.2 : 1), na, es, grp }; }
@@ -275,7 +275,7 @@ function closePos(acct, pos, q, reason, nowIso) {
   const swap = mk === "forex" ? fxSwapUsd(pos.symbol, pos.side, pos.qty_usd, pos.entry, rolloversCrossed(pos.opened, nowIso)) : 0;
   const pnl = rnd(gross - fees + swap, 2);
   acct.balance = rnd(acct.balance + pnl, 2);
-  const rec = { genome: pos.genome || null, symbol: pos.symbol, side: pos.side, entry: pos.entry, entry_mid: pos.entry_mid, exit: rnd(fill, 8), exit_mid: rnd(q.mid, 8), qty_usd: pos.qty_usd, pnl, pnl_pct: rnd(pnl / pos.qty_usd * 100, 3), fees: rnd(fees, 4), swap: rnd(swap, 4), gross: rnd(gross, 4), opened: pos.opened, closed: nowIso, reason, tools: pos.tools || [], ctx: pos.ctx };
+  const rec = { genome: pos.genome || null, symbol: pos.symbol, side: pos.side, entry: pos.entry, entry_mid: pos.entry_mid, exit: rnd(fill, 8), exit_mid: rnd(q.mid, 8), qty_usd: pos.qty_usd, pnl, pnl_pct: rnd(pnl / pos.qty_usd * 100, 3), fees: rnd(fees, 4), swap: rnd(swap, 4), gross: rnd(gross, 4), opened: pos.opened, closed: nowIso, reason, tools: pos.tools || [], ctx: pos.ctx, stop: pos.stop, target: pos.target };
   acct.closed.push(rec); if (acct.closed.length > 300) acct.closed = acct.closed.slice(-300);
   acct.positions = acct.positions.filter(p => p !== pos);
   return rec;
@@ -595,7 +595,7 @@ export class Bot {
         if (hsh("e" + market + sym + tf + cur) > 0.06) continue; // ~6% of candles
         if (a.positions.some(p => p.symbol === sym) || a.positions.length >= MAX_POSITIONS) continue;
         const q = qs[sym]; if (!q || q.stale) continue; const key = sym + tf; let kl = cache[key]; if (!kl) { if (fetched >= 4) continue; fetched++; try { kl = await kfn(sym, tf); } catch (e) { continue; } }
-        if (!kl || kl.length < 30) continue; const atr = curAtr(kl); const side = hsh("s" + market + sym + tf + cur) < 0.5 ? 1 : -1; if (g.target_atr * atr / q.mid < COST_MULT * roundTripCost(market, sym, side, q)) continue; const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
+        if (!kl || kl.length < 30) continue; const atr = curAtr(kl); const side = hsh("s" + market + sym + tf + cur) < 0.5 ? 1 : -1; if (g.target_atr * atr / q.mid < ((st.meta.tune || {}).cmult || COST_MULT) * roundTripCost(market, sym, side, q)) continue; const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
         const fill = entryFillM(market, sym, side, q);
         a.positions.push({ id: "rb-" + sym + "-" + nowIso.replace(/:/g, "").slice(0, 15), genome: "random", symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: holdCandles(holdH(g), tf), tools: [], fee: fx ? 0 : FEE, market }); dirty = true; out.rb_new = (out.rb_new || 0) + 1;
       }
@@ -607,6 +607,17 @@ export class Bot {
     out.rb = Object.fromEntries(Object.entries(sum).map(([k, v]) => [k, v.random_trades + "/" + v.champion_trades]));
     if (dirty) await this.s.storage.put("rb:" + market, rb); await this.s.storage.put("rbsum:" + market, { ts: nowIso, tfs: sum, note: "ورقي. نفس العمولة والستوب والهدف، اتجاه ودخول عشوائيين" });
   }
+  // post-exit tracking: what price did after each closed trade (champion + training) for 6h: best/worst move in the trade's direction, and whether a stopped trade later reached its target
+  async postExit(st, sh, market, qs, now, nowIso) {
+    const key = "px:" + market; const P = (await this.s.storage.get(key)) || { cur: iso(now - 6 * 3600000), items: [], stat: {} }; let ch = false; const H = 6 * 3600000;
+    const cls = r => /^stop/.test(r) ? "stop" : /^target/.test(r) ? "target" : /timeout/.test(r) ? "timeout" : "other";
+    const fresh = []; for (const [tf, a] of Object.entries(st.accounts || {})) for (const t of (a.closed || [])) if (t.closed > P.cur) fresh.push({ src: "real", tf, t }); for (const w of Object.values(sh || {})) for (const t of ((w.acct || {}).closed || [])) if (t.closed > P.cur) fresh.push({ src: "train", tf: w.tf, t });
+    fresh.sort((x, y) => x.t.closed < y.t.closed ? -1 : 1); for (const f of fresh.slice(0, 60)) { const t = f.t; P.items.push({ id: (t.genome || "r") + t.symbol + t.closed, src: f.src, tf: f.tf, sym: t.symbol, side: t.side, ex: t.exit_mid || t.exit, r: cls(t.reason), tp: t.target || null, due: Date.parse(t.closed) + H, mfe: 0, mae: 0, rev: false, done: false }); if (t.closed > P.cur) P.cur = t.closed; ch = true; }
+    for (const it of P.items) { if (it.done) continue; const q = qs[it.sym]; if (q && !q.stale && it.ex) { const mv = it.side * (q.mid - it.ex) / it.ex * 100; if (mv > it.mfe) { it.mfe = rnd(mv, 3); ch = true; } if (mv < it.mae) { it.mae = rnd(mv, 3); ch = true; } if (it.r === "stop" && it.tp && it.side * (q.mid - it.tp) >= 0 && !it.rev) { it.rev = true; ch = true; } }
+      if (now >= it.due) { it.done = true; ch = true; const k = it.src + "|" + it.tf + "|" + it.r; const x = P.stat[k] = P.stat[k] || { n: 0, mfe: 0, mae: 0, rev: 0 }; x.n++; x.mfe = rnd(x.mfe + it.mfe, 3); x.mae = rnd(x.mae + it.mae, 3); if (it.rev) x.rev++; } }
+    if (ch) { P.items = P.items.filter(x => !x.done || now - x.due < 3600000).slice(-300); await this.s.storage.put(key, P); }
+    const sum = {}; for (const [k, x] of Object.entries(P.stat)) sum[k] = { n: x.n, avg_best_after_pct: rnd(x.mfe / x.n, 3), avg_worst_after_pct: rnd(x.mae / x.n, 3), stopped_then_target: x.rev, note: x.n < 30 ? "عينة صغيرة" : "كافية للحكم" }; await this.s.storage.put("pxsum:" + market, { ts: nowIso, horizon_h: 6, tracking: P.items.filter(x => !x.done).length, stats: sum });
+  }
   async blockLog(market, st, qs, now, nowIso, blkNew) {
     const key = "nblk:" + market; let L = (await this.s.storage.get(key)) || { items: [], stat: {}, v: 2 }; let ch = false;
     if (L.v !== 2) { L = { items: [], stat: {}, v: 2 }; ch = true; } // v2: counterfactual = net of fees and spread, with the real stop/target/hold (v1 was a raw 1h price move)
@@ -616,6 +627,9 @@ export class Bot {
       const fill = exitFillM(it.market || (/=X$/.test(it.sym) ? "forex" : "crypto"), it.sym, it.side, why === "timeout" ? { bid: q.bid, ask: q.ask, mid: lvl } : { mid: lvl }); it.done = true; ch = true; it.why = why;
       it.cf = rnd((it.side * (fill - hy.e) / hy.e - 2 * hy.fee) * 100, 3); const t = L.stat[it.f] = L.stat[it.f] || { n: 0, sum: 0, neg: 0, stop: 0, target: 0 }; t.n++; t.sum = rnd(t.sum + it.cf, 3); if (it.cf < 0) t.neg++; if (why === "stop") t.stop = (t.stop || 0) + 1; if (why === "target") t.target = (t.target || 0) + 1; }
     for (const b of blkNew) { L.items.push(Object.assign({}, b, { market, due: now + (b.hyp ? b.hyp.h : 1) * 3600000, done: false })); ch = true; }
+    { const day = cairoDay(now); if (st.meta.cm_day !== day && new Date(now + 2 * 3600000).getUTCHours() >= 9) { st.meta.cm_day = day; st.dirty = true; const ct = L.stat.cost; const T = st.meta.tune = st.meta.tune || { boost: 0.5, beta: 0.5 }; const cur = T.cmult || COST_MULT;
+      // data-driven only: needs 30+ net counterfactual results for the blocked "cost" trades; moves by 0.5 within [2, 6]
+      if (ct && ct.n >= 30) { const avg = ct.sum / ct.n; const nx = avg > 0.15 ? Math.max(2, cur - 0.5) : avg < -0.15 ? Math.min(6, cur + 0.5) : cur; if (nx !== cur) { T.cmult = nx; st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "attrib_tune", note: "حد التكلفة " + cur + "x → " + nx + "x (من " + ct.n + " صفقة محجوبة، متوسط صافي " + rnd(avg, 3) + "%)" }]).slice(-100); } } } }
     if (ch) { L.items = L.items.filter(x => !x.done || now - Date.parse(x.ts) < 24 * 3600000).slice(-300); await this.s.storage.put(key, L); st.meta.filt = Object.entries(L.stat).map(([f, t]) => ({ f, n: t.n, avg_cf_pct: t.n ? rnd(t.sum / t.n, 3) : 0, saved_pct: t.n ? Math.round(100 * t.neg / t.n) : null, stops: t.stop || 0, targets: t.target || 0, net: true })); st.dirty = true; }
   }
   updateAttrib(st) { if (st.meta.attrib_v !== RULES_V) { st.meta.attrib = {}; st.meta.attrib_cur = ""; st.meta.attrib_v = RULES_V; st.dirty = true; } const A = st.meta.attrib = st.meta.attrib || {}; let cur = st.meta.attrib_cur || ""; let top = cur; for (const a of Object.values(st.accounts || {})) for (const t of (a.closed || [])) { if (!t.ctx || t.ctx.rv !== RULES_V || !(t.closed > cur)) continue; for (const tag of ctxTags(t.ctx)) { const x = A[tag] = A[tag] || { n: 0, w: 0, pnl: 0 }; x.n++; if (t.pnl > 0) x.w++; x.pnl = rnd(x.pnl + t.pnl_pct, 3); x.sq = rnd((x.sq || 0) + t.pnl_pct * t.pnl_pct, 4); } if (t.closed > top) top = t.closed; } if (top !== cur) { st.meta.attrib_cur = top; st.dirty = true; } }
@@ -784,7 +798,7 @@ export class Bot {
           if (newsBlocked(st, sym, now) || acct.positions.some(p => p.symbol === sym) || acct.positions.length >= MAX_POSITIONS || acct.paused || (acct.guard && (acct.guard.until === null || acct.guard.until > now))) continue;
           const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood); if (side === null) continue;
           const q = qs[sym]; if (!q || q.stale) continue; const a = curAtr(kl);
-          fday.cand++; st.dirty = true; const fr = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: a / q.mid, fday, used, boost: tune.boost, tgt: g.target_atr * a / q.mid, costp: roundTripCost(market, sym, side, q) });
+          fday.cand++; st.dirty = true; const fr = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: a / q.mid, fday, used, boost: tune.boost, tgt: g.target_atr * a / q.mid, costp: roundTripCost(market, sym, side, q), cmult: tune.cmult });
           if (!fr.ok && fr.f === "cost") { fday.cand--; out.cost_blocked = (out.cost_blocked || 0) + 1; blkNew.push({ ts: nowIso, tf, sym, side, f: "cost", p0: q.mid, hyp: hypPos(g, side, Object.assign({ sym }, q), a, market) }); continue; }
           if (!fr.ok) { fday.blk++; fday.by[fr.f] = (fday.by[fr.f] || 0) + 1; blkNew.push({ ts: nowIso, tf, sym, side, f: fr.f, p0: q.mid, hyp: hypPos(g, side, Object.assign({ sym }, q), a, market) }); out.filtered = (out.filtered || []).concat([tf + ":" + sym + ":" + fr.f]); continue; }
           if (fr.bypass) { fday.bypass++; out.floor_bypass = (out.floor_bypass || 0) + 1; }
@@ -828,12 +842,12 @@ export class Bot {
             const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood); if (side === null) continue;
             // same entry rules as the champion: manual/news blocks, news veto, event window, per-account correlation cap (no soft floor: training never bypasses)
             if (newsBlocked(st, sym, now)) continue; const q = qs[sym]; if (!q || q.stale) continue; const atr = curAtr(kl);
-            { const used2 = {}; for (const p of a.positions) { const gp = corrGroup(market, p.symbol, p.side); used2[gp] = (used2[gp] || 0) + 1; } const fr2 = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: atr / q.mid, fday: { cand: 0, blk: 0, by: {} }, used: used2, boost: tune.boost, tgt: g.target_atr * atr / q.mid, costp: roundTripCost(market, sym, side, q) }); if (!fr2.ok) continue; } const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
+            { const used2 = {}; for (const p of a.positions) { const gp = corrGroup(market, p.symbol, p.side); used2[gp] = (used2[gp] || 0) + 1; } const fr2 = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: atr / q.mid, fday: { cand: 0, blk: 0, by: {} }, used: used2, boost: tune.boost, tgt: g.target_atr * atr / q.mid, costp: roundTripCost(market, sym, side, q), cmult: tune.cmult }); if (!fr2.ok) continue; } const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
             const fill = entryFillM(market, sym, side, q);
             a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold_h: holdH(g), max_hold: holdCandles(holdH(g), s.tf), tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++; s.dirty = true;
           } }
         for (const s of Object.values(sh)) if (s.acct.closed.length > 120) s.acct.closed = s.acct.closed.slice(-120);
-        tmk("shadow_loop"); try { await this.randBaseline(st, sh, market, qs, now, nowIso, cache, kfn, syms, open, fx, out); } catch (e) { out.rb_err = String(e).slice(0, 120); }
+        tmk("shadow_loop"); try { await this.postExit(st, sh, market, qs, now, nowIso); } catch (e) { out.px_err = String(e).slice(0, 100); } try { await this.randBaseline(st, sh, market, qs, now, nowIso, cache, kfn, syms, open, fx, out); } catch (e) { out.rb_err = String(e).slice(0, 120); }
         try { await this.blockLog(market, st, qs, now, nowIso, blkNew); this.updateAttrib(st); this.tuneWeights(st, now, nowIso); } catch (e) { out.filt_err = String(e).slice(0, 120); }
         tmk("blk_attrib"); if (st.gpop) { try { await this.evolveStep(st, sh, market, now, nowIso, out); } catch (e) { out.evo_err = String(e).slice(0, 160); } }
         tmk("evolve"); this.evo = (st.change_log || []).slice(-30); this.llm = (st.meta || {}).llm_note || null; this.nextEvo = ((st.meta || {}).evo_at || 0) + EVOLVE_MS;
@@ -883,6 +897,7 @@ export class Bot {
     if (u.pathname === "/dash") return Response.json(await this.s.storage.get("dash:" + market) || { missing: true });
     if (u.pathname === "/auditrun" && req.method === "POST") { if (!ctrlOk(req, this.env)) return new Response("forbidden", { status: 403 }); const out = {}; try { const now = Date.now(); const au = await this.selfAudit(now, ((await this.s.storage.get("selfaudit")) || {}).head === ((getChangelog()[0] || {}).h || "none") ? "daily" : "deploy"); if (au && au.ok) { out.self_audit = au; if (au.corrections) await this.s.storage.put("audit_note", { ts: iso(now), corrections: au.corrections }); } } catch (e) { out.audit_err = String(e).slice(0, 80); } return Response.json(out); }
     if (u.pathname === "/dailyrun" && req.method === "POST") { if (!ctrlOk(req, this.env) && !this.internalOk) return new Response("forbidden", { status: 403 }); const out = {}; try { const st = await this.load(market); const sh = await this.loadSh(market); const now = Date.now(); await this.dailyReview(st, sh, market, now, iso(now), out); } catch (e) { out.daily_err = String(e).slice(0, 120); } return Response.json(out); }
+    if (u.pathname === "/postexit") return Response.json((await this.s.storage.get("pxsum:" + market)) || { missing: true });
     if (u.pathname === "/baseline") return Response.json((await this.s.storage.get("rbsum:" + market)) || { missing: true });
     if (u.pathname === "/shadow") return Response.json(await this.s.storage.get("shdash:" + market) || { missing: true });
     if (u.pathname === "/lastmark") return Response.json(await this.s.storage.get("mark") || {});
@@ -932,6 +947,7 @@ export default {
     const u = new URL(req.url); const stub = env.BOT.get(env.BOT.idFromName("main"));
     if (u.pathname === "/state") { const r = await stub.fetch("https://do/state?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { status: r.status, headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/baseline") { const r = await stub.fetch("https://do/baseline?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json", "cache-control": "no-store" } }); }
+    if (u.pathname === "/postexit") { const r = await stub.fetch("https://do/postexit?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json", "cache-control": "no-store" } }); }
     if (u.pathname === "/shadow") { const r = await stub.fetch("https://do/shadow?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json", "cache-control": "no-store" } }); }
     if (u.pathname === "/tg" && req.method === "POST") { const k = req.headers.get("x-telegram-bot-api-secret-token") || ""; const want = env.TG_HOOK_SECRET || ""; let diff = k.length === want.length && want.length > 16 ? 0 : 1; for (let i = 0; i < Math.max(k.length, want.length); i++) diff |= (k.charCodeAt(i) || 0) ^ (want.charCodeAt(i) || 0); if (diff) return new Response("forbidden", { status: 403 });
       const r = await stub.fetch("https://do/tg?market=crypto", { method: "POST", body: await req.text() }); return new Response(r.body, { status: 200 }); }

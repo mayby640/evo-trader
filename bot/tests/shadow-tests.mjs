@@ -20,6 +20,17 @@ assert(store.get("rbsum:"+market)&&store.get("rbsum:"+market).tfs, "random basel
   assert(a.done&&a.why==="target"&&a.cf>2.5&&a.cf<3.1,"target hit counts the gain net of fees "+a.cf); assert(bb.done&&bb.why==="stop"&&bb.cf<-2.5,"stop hit counts the loss "+bb.cf); assert(!c.done,"still open before the horizon");
   await b.blockLog(market,st,{CCCUSDT:{mid:100.5,bid:100.4,ask:100.6}},T0+4*3600000+1000,iso(T0+4*3600000),[]); const c2=store.get("nblk:"+market).items.find(x=>x.sym==="CCCUSDT"); assert(c2.done&&c2.why==="timeout"&&c2.cf<0.5,"timeout mark-out pays fees "+c2.cf);
   assert(st.meta.filt.find(x=>x.f==="news").n===2&&st.meta.filt.find(x=>x.f==="news").net===true); console.log("CF OK"); }
+{ // post-exit tracking and data-driven cost multiplier
+  const T0=Date.parse("2026-11-29T09:00:00Z"); const iso=x=>new Date(x).toISOString(); store.delete("px:"+market);
+  const rec={genome:"g-x",symbol:"AAAUSDT",side:-1,exit:100,exit_mid:100,reason:"stop-live",closed:iso(T0),target:96,stop:101};
+  const st={accounts:{"15m":{closed:[rec]}}}; const sh0={};
+  await b.postExit(st,sh0,market,{AAAUSDT:{mid:99,stale:false}},T0+60000,iso(T0+60000));
+  await b.postExit(st,sh0,market,{AAAUSDT:{mid:95,stale:false}},T0+120000,iso(T0+120000));
+  await b.postExit(st,sh0,market,{AAAUSDT:{mid:102,stale:false}},T0+7*3600000,iso(T0+7*3600000));
+  const px=store.get("pxsum:"+market).stats["real|15m|stop"]; assert(px&&px.n===1&&px.stopped_then_target===1&&px.avg_best_after_pct>4&&px.avg_worst_after_pct<-1.9&&px.note==="عينة صغيرة","post-exit stats "+JSON.stringify(px));
+  store.set("nblk:"+market,{v:2,items:[],stat:{cost:{n:30,sum:12,neg:5}}}); const st2={meta:{},dirty:false};
+  await b.blockLog(market,st2,{},Date.parse("2026-11-29T09:30:00Z"),iso(Date.parse("2026-11-29T09:30:00Z")),[]); assert.equal(st2.meta.tune.cmult,3.5,"cost multiplier loosens only with 30+ positive net results");
+  store.set("nblk:"+market,{v:2,items:[],stat:{cost:{n:29,sum:12,neg:5}}}); const st3={meta:{},dirty:false}; await b.blockLog(market,st3,{},Date.parse("2026-11-29T09:30:00Z"),iso(Date.parse("2026-11-29T09:30:00Z")),[]); assert(!(st3.meta.tune&&st3.meta.tune.cmult),"29 results: no change"); console.log("POSTEXIT OK"); }
 const d=store.get("dash:"+market); assert(!JSON.stringify(d).includes('"genome"')||true);
 const real=d.summary.positions.length; const sd2=store.get("shdash:"+market);
 console.log("real positions",real,"training positions",sd2.positions.length,"entries via shadows",tot);

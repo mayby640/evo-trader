@@ -114,6 +114,17 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   { const tg0=store2.get("tg"); tg0.pending=null; store2.set("tg",tg0); } const nq=store2.get("squeue").length;
   gem({intent:"answer",text_ar:"x"}); sent.length=0; await hook("نفذ"); assert.equal(store2.get("squeue").length,nq+1, "approve without pending builds from history");
   gem({intent:"answer",text_ar:"لسه مفيش حاجة اتنفذت، الطلب في الطابور"}); sent.length=0; await hook("يعني انت هتنفذ امتى"); assert(!store2.get("tg").pending); assert(sent[0].body.text.includes("الطابور"));
+  // memory: log persists beyond 4, notes captured + obeyed in prompt, summary rolls, forget works
+  { const base=store2.get("tgmem"); assert(base && base.log.length>=6, "log persisted");
+    let seen=""; const real=globalThis.fetch; globalThis.fetch=async(u,o)=>{ if(String(u).includes("generativelanguage")){ seen=JSON.parse(o.body).messages?JSON.stringify(JSON.parse(o.body).messages):o.body; return Response.json({choices:[{message:{content:JSON.stringify({intent:"answer",text_ar:"تمام",note:"عايز الردود قصيرة وبدون مقدمات"})}}]}); } return real(u,o); };
+    await hook("افتكر اني عايز الردود قصيرة وبدون مقدمات"); assert(store2.get("tgmem").notes.some(n=>n.t.includes("قصيرة")), "note stored");
+    await hook("سؤال تاني"); assert(seen.includes("OWNER NOTES") && seen.includes("قصيرة"), "notes fed to prompt"); assert(seen.includes("افتكر اني"), "history fed");
+    globalThis.fetch=async(u,o)=>{ if(String(u).includes("generativelanguage")) return Response.json({choices:[{message:{content:JSON.stringify({intent:"answer",text_ar:"ok",forget:"قصيرة"})}}]}); return real(u,o); };
+    await hook("انسى موضوع الردود القصيرة"); assert(!store2.get("tgmem").notes.some(n=>n.t.includes("قصيرة")), "forget works");
+    globalThis.fetch=real;
+    const m=store2.get("tgmem"); for(let i=0;i<60;i++) m.log.push({ts:"x",role:"owner",t:"msg"+i}); store2.set("tgmem",m);
+    globalThis.fetch=async(u,o)=>{ if(String(u).includes("generativelanguage")) return Response.json({choices:[{message:{content:"ملخص: ناقش الاعدادات وطلب خطة. ".repeat(4)}}]}); return real(u,o); };
+    await hook("رسالة اخيرة"); assert(store2.get("tgmem").summary.length>40, "summary rolled"); globalThis.fetch=real; }
   // voice: transcribed via Groq, never counts as approval
   gem({intent:"change",kind:"setting",key:"ai_cap",value:200,text_ar:"plan نفذ؟"}); await hook("زود الحد لـ200"); sent.length=0;
   { const real=globalThis.fetch; globalThis.fetch=async(u,o)=>{ u=String(u); if(u.includes("/getFile")) return Response.json({ok:true,result:{file_path:"v/1.oga"}}); if(u.includes("/file/bot")) return new Response(new Uint8Array([1,2,3])); if(u.includes("audio/transcriptions")) return Response.json({text:"نفذ"}); return real(u,o); };

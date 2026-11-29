@@ -1,0 +1,36 @@
+name: calendar
+
+on:
+  schedule:
+    - cron: "17 */4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: evo-calendar
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: fetch public economic calendar (High impact only)
+        run: |
+          mkdir -p docs/data
+          for i in 1 2 3 4 5; do
+            curl -sf -A "Mozilla/5.0 (compatible; evo-calendar)" https://nfs.faireconomy.media/ff_calendar_thisweek.json -o /tmp/this.json && break
+            sleep $((i*20))
+          done
+          curl -sf -A "Mozilla/5.0 (compatible; evo-calendar)" https://nfs.faireconomy.media/ff_calendar_nextweek.json -o /tmp/next.json || echo "[]" > /tmp/next.json
+          [ -s /tmp/this.json ] || { echo "no calendar this run"; exit 0; }
+          jq -c -s '[.[][] | select(.impact=="High") | {title,country,date,impact}]' /tmp/this.json /tmp/next.json > docs/data/calendar.json
+          jq length docs/data/calendar.json
+      - name: commit
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add docs/data/calendar.json
+          git diff --cached --quiet || { git commit -m "calendar: refresh" && git pull --rebase -q && git push -q; }

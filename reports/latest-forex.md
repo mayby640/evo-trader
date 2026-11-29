@@ -12,7 +12,6 @@
 صفقات اليوم: 0 (رابحة 0، خاسرة 0)
 
 ## التغييرات والتطور
-- v4 now owns its population (55 genomes) and evolves independently
 - ملاحظة آلية (تعذّر الوصول لنموذج الذكاء الاصطناعي اليوم): 15m: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 1h: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 4h: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 1d: رصيد 1000.00$، 0 صفقة (نجاح 0.0%). التطوير الجيني استمر كالمعتاد وسيُراجع غداً. (سبب التعذر: RuntimeError: pollinatio
 - ملاحظة آلية (تعذّر الوصول لنموذج الذكاء الاصطناعي اليوم): 15m: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 1h: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 4h: رصيد 1000.00$، 0 صفقة (نجاح 0.0%) — 1d: رصيد 1000.00$، 0 صفقة (نجاح 0.0%). التطوير الجيني استمر كالمعتاد وسيُراجع غداً. (سبب التعذر: RuntimeError: pollinatio
 - pause forex 1d
@@ -20,6 +19,7 @@
 - resume forex 1d
 - ['ولّد e-tp91ix15m0 (news.threshold) بدل x15m-9 على 15m', 'ولّد e-tp91ix15m1 (+rsi) بدل x15m-8 على 15m', 'ولّد e-tp91ix15m2 (news.threshold,entry_min,size_pct,max_hold_h) بدل x15m-7 على 15m', 'ولّد e-tp91ix1h0 (ema_trend.fast,entry_min,stop_atr,size_pct,news_conflict) بدل x1h-9 على 1h', 'ولّد e-tp91ix1h1 (macd.fast,stop_atr,target_atr) بدل x1h-8 على 1h', 'ولّد e-tp91ix1h2 (جديد عشوائي) بدل x1h-7 على 1h', 'ولّد e-tp91ix4h0 (stoch.k,trail) بدل x4h-9 على 4h', 'ولّد e-tp91ix4h1 (+macd,entry_min,stop_atr) بدل x4h-8 على 4h', 'ولّد e-tp91ix4h2 (obv.period,size_pct,trail) بدل x4h-7 على 4h', 'ولّد e-tp91ix1d0 (+bollinger,stop_atr,target_atr) بدل x1d-9 على 1d', 'ولّد e-tp91ix1d1 (+rsi,stop_atr) بدل x1d-8 على 1d', 'ولّد e-tp91ix1d2 (rsi.lo,entry_min) بدل x1d-7 على 1d']
 - النهاردة النظام اتنقل للملكية الذاتية للجيل (55 جينوم) وبقى يطوّر لوحده. كمان ظهروا جينومات جديدة على كل فريم، زي إضافة RSI على 15 دقيقة وإضافة EMA Trend على ساعة. مفيش أي صفقات لحد دلوقتي، فالرصيد ثابت ومفيش خسائر ولا أرباح. التعذر في الوصول للـ AI كان بسبب RuntimeError، بس التطوير الجيني استمر. هن
+- ['ولّد e-tp9i8k15m0 (+roc,entry_min,size_pct) بدل x15m-6 على 15m', 'ولّد e-tp9i8k15m1 (macd.slow,size_pct) بدل x15m-5 على 15m', 'ولّد e-tp9i8k15m2 (-news,entry_min) بدل x15m-4 على 15m', 'ولّد e-tp9i8k1h0 (ema_trend.slow) بدل e-tp91ix1h2 على 1h', 'ولّد e-tp9i8k1h1 (-rsi,stop_atr,target_atr,news_conflict) بدل x1h-6 على 1h', 'ولّد e-tp9i8k1h2 (-rsi) بدل x1h-5 على 1h', 'ولّد e-tp9i8k4h0 (rsi.lo,entry_min,trail) بدل x4h-6 على 4h', 'ولّد e-tp9i8k4h1 (rsi.period) بدل x4h-5 على 4h', 'ولّد e-tp9i8k4h2 (+bollinger,stop_atr) بدل x4h-4 على 4h', 'ولّد e-tp9i8k1d0 (+obv,entry_min,news_conflict,max_hold_h) بدل x1d-6 على 1d', 'ولّد e-tp9i8k1d1 (-rsi,news_conflict) بدل x1d-5 على 1d', 'ولّد e-tp9i8k1d2 (-rsi,entry_min,news_conflict) بدل x1d-4 على 1d']
 
 ## ملاحظة الـLLM
 النهاردة النظام اتنقل للملكية الذاتية للجيل (55 جينوم) وبقى يطوّر لوحده. كمان ظهروا جينومات جديدة على كل فريم، زي إضافة RSI على 15 دقيقة وإضافة EMA Trend على ساعة. مفيش أي صفقات لحد دلوقتي، فالرصيد ثابت ومفيش خسائر ولا أرباح. التعذر في الوصول للـ AI كان بسبب RuntimeError، بس التطوير الجيني استمر. هنتابع الأداء غداً ونشوف إذا الجينات الجديدة هتفتح فرص تداول.

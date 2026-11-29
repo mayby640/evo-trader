@@ -742,12 +742,13 @@ export class Bot {
       else qs = await quotes(syms);
       this.kc = this.kc || {}; const KC = this.kc[market] = this.kc[market] || {};
       let kf = 0; const KB = 50 - (fx ? syms.length : 1) - 12; const kfn0 = fx ? fxKlines : klines; const kfn = async (sym, tf) => { const cur = Math.floor(now / TF_MS[tf]); const c = KC[sym + tf]; if (c && c.cur === cur) return c.kl; kf++; const kl = await kfn0(sym, tf); KC[sym + tf] = { cur, kl }; return kl; };
+      let tmL = Date.now(); const tmk = (n) => { const t = Date.now(); (out.tm = out.tm || {})[n] = t - tmL; tmL = t; };
       // 1) per-minute watch of own open positions
       const closed = open ? watch(st, qs, now, nowIso) : []; out.closed = closed.map(c => c.tf + ":" + c.symbol + ":" + c.reason);
       for (const c of closed) { st.decisions.push({ ts: nowIso, kind: "exit", market, tf: c.tf, symbol: c.symbol, side: c.side, role: "champion", genome: (st.follows || {})[c.tf], reason: c.reason, pnl: c.pnl, fees: c.fees, qty_usd: c.qty_usd, entry: c.entry, exit: c.exit, why: "خروج بسبب " + c.reason + " — الصافي " + c.pnl + "$ (عمولة " + c.fees + "$)" }); }
-      try { await this.newsGuard(st, market, qs, now, nowIso, out, open, kfn); } catch (e) { out.news_err = String(e).slice(0, 120); }
+      try { await this.newsGuard(st, market, qs, now, nowIso, out, open, kfn); } catch (e) { out.news_err = String(e).slice(0, 120); } tmk("newsGuard");
       // 2) entries on fresh candles (bounded work per tick)
-      let tasks = 0; const cache = {}; out.opened = []; let evs = []; try { evs = open ? await this.calendar(market, qs, now) : []; } catch (e) { out.cal_err = String(e).slice(0, 80); } if (this.calDbg) st.meta.cal_dbg = this.calDbg; st.meta.ev_next = evs.filter(e => e.ts > now - 3600000).sort((a, b) => a.ts - b.ts).slice(0, 4).map(e => ({ t: e.title, c: e.cur, ts: iso(e.ts) }));
+      let tasks = 0; const cache = {}; out.opened = []; let evs = []; try { evs = open ? await this.calendar(market, qs, now) : []; } catch (e) { out.cal_err = String(e).slice(0, 80); } tmk("calendar"); if (this.calDbg) st.meta.cal_dbg = this.calDbg; st.meta.ev_next = evs.filter(e => e.ts > now - 3600000).sort((a, b) => a.ts - b.ts).slice(0, 4).map(e => ({ t: e.title, c: e.cur, ts: iso(e.ts) }));
       const fday = (st.meta.fday && st.meta.fday.d === cairoDay(now)) ? st.meta.fday : (st.meta.fday = { d: cairoDay(now), cand: 0, blk: 0, bypass: 0, by: {} }); const used = {}; const blkNew = []; const tune = st.meta.tune || {};
       const first = !st.meta.initialised;
       const tfOrder = TF_ORDER.filter(t => st.accounts[t]);
@@ -796,6 +797,7 @@ export class Bot {
           st.decisions.push({ ts: nowIso, kind: "entry", market, tf, symbol: sym, side, role: "champion", genome: g.id, gen: g.gen, score, entry_min: g.entry_min, agreeing, price_mid: rnd(q.mid, 8), entry_fill: pos.entry, qty_usd: qty, why: "إشارة " + (side === 1 ? "شراء" : "بيع") + " بقوة " + Math.abs(score) + " (حد الدخول " + g.entry_min + ") مع " + agreeing.length + " أدوات متفقة (" + agreeing.join(", ") + ")" }); st.decisions = st.decisions.slice(-200);
         }
       }
+      tmk("champ_entries");
       // 3) training accounts (all non-champion genomes), strictly separate from the real-trading state above
       let sh = null; try {
         sh = await this.loadSh(market);
@@ -826,15 +828,15 @@ export class Bot {
             a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold_h: holdH(g), max_hold: holdCandles(holdH(g), s.tf), tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++; s.dirty = true;
           } }
         for (const s of Object.values(sh)) if (s.acct.closed.length > 120) s.acct.closed = s.acct.closed.slice(-120);
-        try { await this.randBaseline(st, sh, market, qs, now, nowIso, cache, kfn, syms, open, fx, out); } catch (e) { out.rb_err = String(e).slice(0, 120); }
+        tmk("shadow_loop"); try { await this.randBaseline(st, sh, market, qs, now, nowIso, cache, kfn, syms, open, fx, out); } catch (e) { out.rb_err = String(e).slice(0, 120); }
         try { await this.blockLog(market, st, qs, now, nowIso, blkNew); this.updateAttrib(st); this.tuneWeights(st, now, nowIso); } catch (e) { out.filt_err = String(e).slice(0, 120); }
-        if (st.gpop) { try { await this.evolveStep(st, sh, market, now, nowIso, out); } catch (e) { out.evo_err = String(e).slice(0, 160); } }
-        this.evo = (st.change_log || []).slice(-30); this.llm = (st.meta || {}).llm_note || null; this.nextEvo = ((st.meta || {}).evo_at || 0) + EVOLVE_MS;
+        tmk("blk_attrib"); if (st.gpop) { try { await this.evolveStep(st, sh, market, now, nowIso, out); } catch (e) { out.evo_err = String(e).slice(0, 160); } }
+        tmk("evolve"); this.evo = (st.change_log || []).slice(-30); this.llm = (st.meta || {}).llm_note || null; this.nextEvo = ((st.meta || {}).evo_at || 0) + EVOLVE_MS;
         this.champs = st.follows || {}; this.promos = st.promotions || []; await this.s.storage.put("shdash:" + market, this.buildShDash(sh, qs, now, nowIso, market)); await this.saveSh(sh, market); { const m2 = {}; for (const s2 of Object.values(sh)) if (s2.lc) m2[s2.id] = s2.lc; const str = JSON.stringify(m2); if (str !== lcStr0) await this.s.storage.put("shlc:" + market, m2); }
       } catch (e) { out.sh_err = String(e).slice(0, 160); }
       if (market === "crypto" && (typeof tasks === "undefined" || tasks < 10)) { try { const au = await this.selfAudit(now, ((await this.s.storage.get("selfaudit")) || {}).head === ((getChangelog()[0] || {}).h || "none") ? "daily" : "deploy"); if (au && au.ok) { out.self_audit = au; if (au.corrections) st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "self_audit", note: "مراجعة ذاتية: صححت " + au.corrections + " معلومة قديمة في ذاكرة البوت وسجلتها مع الدليل" }]).slice(-100); st.dirty = true; } } catch (e) { out.audit_err = String(e).slice(0, 80); } }
-      try { await this.posMonitor(st, market, qs, now, nowIso, out); } catch (e) { out.pos_mon_err = String(e).slice(0, 80); }
-      try { await this.tgNotify(st, market, out); } catch (e) { out.tg = "err"; }
+      tmk("shadow_save_audit"); try { await this.posMonitor(st, market, qs, now, nowIso, out); } catch (e) { out.pos_mon_err = String(e).slice(0, 80); }
+      tmk("posmon"); try { await this.tgNotify(st, market, out); } catch (e) { out.tg = "err"; } tmk("tgnotify");
       { st.plugin_off = st.plugin_off || []; for (const n of PLUGIN_OFF) if (!st.plugin_off.includes(n)) { st.plugin_off.push(n); st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "plugin_off", note: n + ": أخطاء تشغيل >= " + PLUGIN_MAX_ERR }]).slice(-100); st.dirty = true; out.plugin_off = (out.plugin_off || []).concat([n]); } }
       st.decisions = st.decisions.slice(-200); if (first && open) st.meta.initialised = true;
       st.meta.ticks++; st.meta.last_run = nowIso;

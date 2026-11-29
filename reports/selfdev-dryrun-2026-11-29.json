@@ -1,0 +1,27 @@
+{
+ "day": "dryrun-2026-11-29",
+ "steps": {
+  "gate": {
+   "ok": true,
+   "out": "GATE OK plugins=1\n"
+  },
+  "tests": {
+   "ok": true,
+   "tail": "l-tp8l1m-0 على 15m\",\"ولّد e-tp8v4g15m2 (جديد عشوائي) بدل x15m-9\nEVO TESTS OK\nHARDENING OK\nHOLD+QUEUE OK\nGUARD UNIT OK\nGUARD INTEGRATION OK\nNEWS UNIT OK\nnews tick {\"fresh\":2,\"cand\":1,\"ai\":\"ok:mock\"} [ 'BTCUSDT' ] undefined\nNEWS INTEGRATION OK\nLLM CHAIN OK\nTELEGRAM OK\nrestore tests OK\nPLUGIN TESTS OK\n"
+  },
+  "edge": {
+   "ok": true,
+   "out": "{\"plugin\":\"dryrun_sma\",\"symbols\":6,\"holdout_trades\":299,\"plugin_mean\":-0.00248,\"plugin_t\":-2.26,\"best_builtin_by_train\":\"adx\",\"builtin_holdout_mean\":-0.00439,\"builtin_holdout_trades\":152,\"positive_symbols\":1,\"pass\":false}\n",
+   "waived_in_dry_run": true
+  }
+ },
+ "dry_run": true,
+ "proposal": {
+  "name": "dryrun_sma",
+  "provider": "fixture",
+  "rationale": "rehearsal fixture",
+  "code": "export default { defaults: { dryrun_sma_n: 20 }, bounds: { dryrun_sma_n: [5, 60] }, vote(p, x, ind) { const n = p.dryrun_sma_n | 0; const c = x.c; if (c.length < n + 2) return 0; const a = ind.sma(c, n); const v = a[a.length - 1]; if (v === null) return 0; return c[c.length - 1] > v ? 1 : -1; } };"
+ },
+ "status": "dryrun-merged",
+ "why": "plugin dryrun_sma merged into branch selfdev-dryrun only (main untouched)"
+}

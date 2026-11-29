@@ -105,7 +105,7 @@ function effMood(st, sym, now, market) { const own = moodOf(st, sym, now); const
 function corrGroup(market, sym, side) { if (market === "crypto") return "c:" + side; const u = usdSign(sym); return u ? "usd:" + (u * side) : "s:" + sym + side; }
 function floorOk(fday) { return !(fday.cand >= FLOOR_MIN_CAND && fday.blk / fday.cand > FLOOR_MAX_BLOCK); }
 // one pure decision for a technical entry candidate: returns {ok, f (filter that blocked), mult, bypass}
-function entryFilters(o) { const { g, side, mood, evs, market, sym, now, atrFrac, fday, used, boost } = o; const na = newsAdj(g, side, mood, boost); if (o.costp > 0 && o.tgt < (o.cmult || COST_MULT) * o.costp) return { ok: false, f: "cost", mult: 1, na, es: null, grp: corrGroup(market, sym, side) }; const es = eventState(evs, market, sym, now, side, atrFrac); const grp = corrGroup(market, sym, side);
+function entryFilters(o) { const { g, side, mood, evs, market, sym, now, atrFrac, fday, used, boost } = o; const na = newsAdj(g, side, mood, boost); if (o.costp > 0 && o.tgt < costMult(g.tf, o.cmult) * o.costp) return { ok: false, f: "cost", mult: 1, na, es: null, grp: corrGroup(market, sym, side) }; const es = eventState(evs, market, sym, now, side, atrFrac); const grp = corrGroup(market, sym, side);
   let f = null; if (na.veto) f = "news"; else if (es && (es.st === "pre" || es.st === "pause" || es.st === "dir-wrong")) f = "event"; else if ((used[grp] || 0) >= CORR_CAP[market]) f = "corr";
   const soft = floorOk(fday); if (f && !soft) return { ok: true, f: null, bypass: f, mult: na.mult * (f === "news" ? 0.5 : 1), na, es, grp };
   if (f) return { ok: false, f, mult: na.mult, na, es, grp }; return { ok: true, f: null, mult: na.mult * (es && es.st === "dir-ok" ? 1.2 : 1), na, es, grp }; }
@@ -131,6 +131,7 @@ const exitFillM = (market, sym, side, q) => market === "forex" ? fxExitFill(sym,
 // cost gate: round-trip cost (spread + slippage + fees both sides) as a fraction of price, and the minimum reward/cost ratio a trade must offer.
 // Arithmetic, not a fitted number: with target ~ stop, break-even win rate is 0.5 + cost/(2*target); at 4x it is ~0.62, at 1x it is unreachable.
 const COST_MULT = 4;
+function costMult(tf, cm) { return (tf === "5m" || tf === "15m") ? Math.max(8, cm || COST_MULT) : (cm || COST_MULT); } // 5m/15m: target must be at least 8x the round-trip cost
 function roundTripCost(market, sym, side, q) { const ef = entryFillM(market, sym, side, q), xf = exitFillM(market, sym, side, q); return Math.max(0, side * (ef - xf) / q.mid) + (market === "forex" ? 0 : 2 * FEE); }
 const entryFillM = (market, sym, side, q) => market === "forex" ? fxEntryFill(sym, side, q.mid) : entryFill(side, q);
 
@@ -144,7 +145,7 @@ const NEWS_EXIT_THR = 0.7; // closing an open position on news needs a strong, r
 function newsAdj(g, side, mood, boost) { if (mood === null || mood === undefined || !isFinite(mood)) return { veto: false, mult: 1, al: 0 }; const al = side * mood; const th = typeof g.news_conflict === "number" ? g.news_conflict : 0.4; return { veto: al <= -th, mult: 1 + (typeof boost === "number" ? boost : 0.5) * al, al }; }
 // lifecycle: no verdict before CULL_MIN_TRADES; eliminate only if net-negative after fees AND not better than the random baseline; promote only net-positive AND better than baseline
 const CULL_MIN_TRADES = 30; // was 10: no cull verdict on fewer than 30 trades (same floor as promotion)
-const TRIAL_MS = { "5m": 1 * 86400000, "15m": 2 * 86400000, "1h": 7 * 86400000, "4h": 14 * 86400000, "1d": 60 * 86400000 }; // a seed genome with 0 trades is not replaced before its trial ends (1h is my pick: not in the proposal)
+const TRIAL_MS = { "5m": 2 * 86400000, "15m": 2 * 86400000, "1h": 7 * 86400000, "4h": 14 * 86400000, "1d": 60 * 86400000 }; // a seed genome with 0 trades is not replaced before its trial ends (1h is my pick: not in the proposal)
 // backtest pre-filter (promotion only): docs/data/backtest-gate.json is built offline from a hidden holdout (last 40% of history). Only an explicit "fail" blocks promotion; unknown/weak/pass/missing never block.
 const BT_GATE_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/docs/data/backtest-gate.json";
 function btGateOk(gate, id) { const v = gate && gate.genomes && gate.genomes[id]; return !(v && v.verdict === "fail"); }
@@ -602,7 +603,7 @@ export class Bot {
         if (hsh("e" + market + sym + tf + cur) > 0.06) continue; // ~6% of candles
         if (a.positions.some(p => p.symbol === sym) || a.positions.length >= MAX_POSITIONS) continue;
         const q = qs[sym]; if (!q || q.stale) continue; const key = sym + tf; let kl = cache[key]; if (!kl) { if (fetched >= 4) continue; fetched++; try { kl = await kfn(sym, tf); } catch (e) { continue; } }
-        if (!kl || kl.length < 30) continue; const atr = curAtr(kl); const side = hsh("s" + market + sym + tf + cur) < 0.5 ? 1 : -1; if (g.target_atr * atr / q.mid < ((st.meta.tune || {}).cmult || COST_MULT) * roundTripCost(market, sym, side, q)) continue; const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
+        if (!kl || kl.length < 30) continue; const atr = curAtr(kl); const side = hsh("s" + market + sym + tf + cur) < 0.5 ? 1 : -1; if (g.target_atr * atr / q.mid < costMult(tf, (st.meta.tune || {}).cmult) * roundTripCost(market, sym, side, q)) continue; const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
         const fill = entryFillM(market, sym, side, q);
         a.positions.push({ id: "rb-" + sym + "-" + nowIso.replace(/:/g, "").slice(0, 15), genome: "random", symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: holdCandles(holdH(g), tf), tools: [], fee: fx ? 0 : FEE, market }); dirty = true; out.rb_new = (out.rb_new || 0) + 1;
       }

@@ -86,6 +86,29 @@ function srcWeight(r) { // shrinkage toward a small prior: below NIMP_MIN_N meas
   const PRIOR = 0.3; const n = (r && r.n) || 0; if (n < NIMP_MIN_N) return PRIOR; const dn = r.dir_n || 0; let raw;
   if (n >= 20 && (r.moved_n || 0) / n < 0.15) raw = 0; else if (dn < NIMP_MIN_N) raw = PRIOR; else { const acc = ((r.dir_ok || 0) + 3) / (dn + 6); raw = Math.min(1.5, Math.max(0, (acc - 0.5) / 0.15)); }
   const lam = Math.min(1, (n - NIMP_MIN_N) / 20); return rnd(PRIOR * (1 - lam) + raw * lam, 2); }
+// ---- scheduled-event calendar (free: Forex Factory weekly JSON mirror), leader filter, correlation cap, filter budget ----
+const CAL_URLS = ["https://nfs.faireconomy.media/ff_calendar_thisweek.json", "https://nfs.faireconomy.media/ff_calendar_nextweek.json"];
+const EV_PRE_MS = 15 * 60000, EV_PAUSE_POST_MS = 5 * 60000, EV_DIR_MS = 30 * 60000; // pause 15 min before until 5 min after; then for 30 min only the side the post-event move confirms
+const CRYPTO_EV_RE = /CPI|FOMC|Federal Funds|Fed Chair|Non-Farm|NFP|Unemployment Rate|Interest Rate|PCE|GDP|Powell/i;
+export const CORR_CAP = { crypto: 4, forex: 2 }; // new same-direction entries per tick across all accounts in one correlated group
+const FLOOR_MAX_BLOCK = 0.6, FLOOR_MIN_CAND = 12; // soft filters may block at most 60% of the day's qualifying signals; beyond that they only re-weight
+function parseCal(arr) { const out = []; for (const e of (Array.isArray(arr) ? arr : [])) { if (!e || e.impact !== "High") continue; const ts = Date.parse(e.date); if (!isFinite(ts)) continue; out.push({ id: String(hash32(e.title + e.country + e.date)), title: String(e.title || "").slice(0, 60), cur: String(e.country || ""), ts }); } return out; }
+function evAffects(market, sym, ev) { if (market === "forex") return sym.replace("=X", "").includes(ev.cur); return ev.cur === "USD" && CRYPTO_EV_RE.test(ev.title); }
+function eventState(evs, market, sym, now, side, atrFrac) { // -> null (free) | { st: "pre"|"pause"|"dir-wrong"|"dir-ok", ev }
+  for (const ev of (evs || [])) { if (!evAffects(market, sym, ev)) continue; const dt = now - ev.ts;
+    if (dt >= -EV_PRE_MS && dt < EV_PAUSE_POST_MS) return { st: dt < 0 ? "pre" : "pause", ev };
+    if (dt >= EV_PAUSE_POST_MS && dt < EV_PAUSE_POST_MS + EV_DIR_MS) { const px = ev.px && ev.px[sym], mid = ev.mid && ev.mid[sym]; if (!px || !mid) continue; const mv = mid / px - 1; if (Math.abs(mv) < 0.3 * atrFrac) continue; /* no clear direction yet: allow */ return { st: Math.sign(mv) === side ? "dir-ok" : "dir-wrong", ev }; } } return null; }
+function leaderMood(st, market, now) { if (market === "crypto") return moodOf(st, "BTCUSDT", now); let sum = 0, n = 0; for (const sy of FOREX_SYMBOLS) { if (!sy.includes("USD")) continue; const m = moodOf(st, sy, now); if (m === null) continue; sum += (sy.startsWith("USD") ? 1 : -1) * m; n++; } return n ? sum / n : null; }
+function usdSign(sym) { return sym.startsWith("USD") ? 1 : (sym.includes("USD") ? -1 : 0); }
+function effMood(st, sym, now, market) { const own = moodOf(st, sym, now); const L = leaderMood(st, market, now); const beta = (st.meta && st.meta.tune && st.meta.tune.beta) || 0.5; let term = 0; if (L !== null) { if (market === "crypto") term = sym === "BTCUSDT" ? 0 : beta * L; else term = beta * usdSign(sym) * L; } if (own === null && term === 0) return null; return rnd(Math.max(-1, Math.min(1, (own || 0) + term)), 2); }
+function corrGroup(market, sym, side) { if (market === "crypto") return "c:" + side; const u = usdSign(sym); return u ? "usd:" + (u * side) : "s:" + sym + side; }
+function floorOk(fday) { return !(fday.cand >= FLOOR_MIN_CAND && fday.blk / fday.cand > FLOOR_MAX_BLOCK); }
+// one pure decision for a technical entry candidate: returns {ok, f (filter that blocked), mult, bypass}
+function entryFilters(o) { const { g, side, mood, evs, market, sym, now, atrFrac, fday, used, boost } = o; const na = newsAdj(g, side, mood, boost); const es = eventState(evs, market, sym, now, side, atrFrac); const grp = corrGroup(market, sym, side);
+  let f = null; if (na.veto) f = "news"; else if (es && (es.st === "pre" || es.st === "pause" || es.st === "dir-wrong")) f = "event"; else if ((used[grp] || 0) >= CORR_CAP[market]) f = "corr";
+  const soft = floorOk(fday); if (f && !soft) return { ok: true, f: null, bypass: f, mult: na.mult * (f === "news" ? 0.5 : 1), na, es, grp };
+  if (f) return { ok: false, f, mult: na.mult, na, es, grp }; return { ok: true, f: null, mult: na.mult * (es && es.st === "dir-ok" ? 1.2 : 1), na, es, grp }; }
+function ctxTags(c) { if (!c) return []; const t = []; const hasN = c.m !== null && c.m !== undefined && Math.abs(c.nr || 0) >= 0.15; t.push(!hasN ? "news:none" : (c.nr > 0 ? "news:agree" : "news:against")); if (hasN && c.ns) { t.push("src:" + c.ns.src); t.push("kind:" + c.ns.k); } t.push("event:" + (c.ev || "none")); t.push(c.lw !== null && c.lw !== undefined && Math.abs(c.lw) >= 0.15 ? (c.lw > 0 ? "leader:with" : "leader:against") : "leader:none"); t.push("tech:" + (c.agr >= 5 ? "5+" : c.agr)); return t; }
 const MOOD_MAX_AGE_MS = 3 * 3600000;
 function moodOf(st, sym, now) { const m = st && st.news && st.news.mood && st.news.mood[sym]; if (!m || typeof m.s !== "number" || now - m.ts > MOOD_MAX_AGE_MS) return null; return m.s; }
 function curAtr(kl, p = 14) { const a = last(atr(kl.map(k => k.h), kl.map(k => k.l), kl.map(k => k.c), p)); return a || kl[kl.length - 1].c * 0.01; }
@@ -113,7 +136,7 @@ for (const [n, pl] of Object.entries(PLUGINS)) { TOOL_DEFAULTS[n] = Object.assig
 const GBOUNDS = {entry_min:[2,4.5],stop_atr:[1,4],target_atr:[1.5,6],size_pct:[0.04,0.18],news_conflict:[0.25,0.8]};
 const NEWS_EXIT_THR = 0.7; // closing an open position on news needs a strong, repeated opposite mood (two assessments in a row)
 // news vs technical signal: news never opens a trade by itself. Against the technical side it vetoes (|mood| >= genome.news_conflict, evolvable 0.25..0.8, default 0.4); with it, it lifts the entry ranking.
-function newsAdj(g, side, mood) { if (mood === null || mood === undefined || !isFinite(mood)) return { veto: false, mult: 1, al: 0 }; const al = side * mood; const th = typeof g.news_conflict === "number" ? g.news_conflict : 0.4; return { veto: al <= -th, mult: 1 + 0.5 * al, al }; }
+function newsAdj(g, side, mood, boost) { if (mood === null || mood === undefined || !isFinite(mood)) return { veto: false, mult: 1, al: 0 }; const al = side * mood; const th = typeof g.news_conflict === "number" ? g.news_conflict : 0.4; return { veto: al <= -th, mult: 1 + (typeof boost === "number" ? boost : 0.5) * al, al }; }
 const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 3, MIN_TRADES_PROMOTE = 30, PROMOTE_MARGIN = 0.5;
 const LLM_FEED_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/v4/llm-feed.json";
 function mkRng(seed) { let h = 2166136261; for (const ch of String(seed)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return () => { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; return h / 4294967296; }; }
@@ -239,7 +262,7 @@ function closePos(acct, pos, q, reason, nowIso) {
   const swap = mk === "forex" ? fxSwapUsd(pos.symbol, pos.side, pos.qty_usd, pos.entry, rolloversCrossed(pos.opened, nowIso)) : 0;
   const pnl = rnd(gross - fees + swap, 2);
   acct.balance = rnd(acct.balance + pnl, 2);
-  const rec = { genome: pos.genome || null, symbol: pos.symbol, side: pos.side, entry: pos.entry, entry_mid: pos.entry_mid, exit: rnd(fill, 8), exit_mid: rnd(q.mid, 8), qty_usd: pos.qty_usd, pnl, pnl_pct: rnd(pnl / pos.qty_usd * 100, 3), fees: rnd(fees, 4), swap: rnd(swap, 4), gross: rnd(gross, 4), opened: pos.opened, closed: nowIso, reason, tools: pos.tools || [] };
+  const rec = { genome: pos.genome || null, symbol: pos.symbol, side: pos.side, entry: pos.entry, entry_mid: pos.entry_mid, exit: rnd(fill, 8), exit_mid: rnd(q.mid, 8), qty_usd: pos.qty_usd, pnl, pnl_pct: rnd(pnl / pos.qty_usd * 100, 3), fees: rnd(fees, 4), swap: rnd(swap, 4), gross: rnd(gross, 4), opened: pos.opened, closed: nowIso, reason, tools: pos.tools || [], ctx: pos.ctx };
   acct.closed.push(rec); if (acct.closed.length > 300) acct.closed = acct.closed.slice(-300);
   acct.positions = acct.positions.filter(p => p !== pos);
   return rec;
@@ -282,7 +305,7 @@ function buildDash(st, qs, now, nowIso, market) {
   const ledger = []; for (const [tf, a] of Object.entries(st.accounts)) for (const t of a.closed) ledger.push(Object.assign({ tf, market }, t));
   ledger.sort((x, y) => (x.closed || "").localeCompare(y.closed || ""));
   return { generated: nowIso, equity,
-    summary: { market, paused: Object.values(st.accounts).length > 0 && Object.values(st.accounts).every(x => x.paused), guard: Object.entries(st.accounts).filter(([, x]) => x.guard && (x.guard.until === null || x.guard.until > now)).map(([tf, x]) => tf + ':' + x.guard.reason), limits: GUARD, news: st.news ? { blocks: Object.entries(st.news.blocks || {}).filter(([, b]) => b.until > now).map(([k, b]) => ({ symbol: k, src: b.src || "news", since: b.ts, title: (b.title || "").slice(0, 120), reason: b.reason })), log: (st.news.log || []).slice(-5), fetched: st.news.fetched || 0, feeds: st.news.feeds || {}, ai_last: st.news.ai_last || null, ai_calls_today: st.news.ai_calls || 0, assess: st.news.assess_last || null, mood: Object.entries(st.news.mood || {}).filter(([, m]) => m && now - m.ts <= MOOD_MAX_AGE_MS && m.s !== 0).map(([k, m]) => ({ symbol: k, score: m.s })), sources: st.news.src_summary || [], types: st.news.type_summary || [], impact_recent: st.news.impact_recent || [], impact_pending: st.news.impact_pending || 0, impact_total: st.news.impact_total || 0, mood_corr: st.news.mood_corr || {}, mood_n: st.news.mood_n || 0, mood_ts: st.news.mood_ts || null, stats: (st.news.stats || {})[cairoDay(now)] || {}, cap: NEWS_AI_DAILY_CAP } : null, started: st.started, equity, balance: rnd(bal, 2), unrealized: rnd(unrealT, 2), open_positions: open, trades, wins, winrate: trades ? rnd(wins / trades * 100, 1) : 0, runs: st.meta.ticks, population: Object.keys(st.genomes || {}).length, generation: 0, llm_injected: 0, accounts, positions, decisions: (st.decisions || []).slice(-120), learning: {} },
+    summary: { market, filt: { by: st.meta.filt || [], day: st.meta.fday || null, attrib: st.meta.attrib || {}, tune: st.meta.tune || null, ev_next: st.meta.ev_next || [] }, paused: Object.values(st.accounts).length > 0 && Object.values(st.accounts).every(x => x.paused), guard: Object.entries(st.accounts).filter(([, x]) => x.guard && (x.guard.until === null || x.guard.until > now)).map(([tf, x]) => tf + ':' + x.guard.reason), limits: GUARD, news: st.news ? { blocks: Object.entries(st.news.blocks || {}).filter(([, b]) => b.until > now).map(([k, b]) => ({ symbol: k, src: b.src || "news", since: b.ts, title: (b.title || "").slice(0, 120), reason: b.reason })), log: (st.news.log || []).slice(-5), fetched: st.news.fetched || 0, feeds: st.news.feeds || {}, ai_last: st.news.ai_last || null, ai_calls_today: st.news.ai_calls || 0, assess: st.news.assess_last || null, mood: Object.entries(st.news.mood || {}).filter(([, m]) => m && now - m.ts <= MOOD_MAX_AGE_MS && m.s !== 0).map(([k, m]) => ({ symbol: k, score: m.s })), sources: st.news.src_summary || [], types: st.news.type_summary || [], impact_recent: st.news.impact_recent || [], impact_pending: st.news.impact_pending || 0, impact_total: st.news.impact_total || 0, mood_corr: st.news.mood_corr || {}, mood_n: st.news.mood_n || 0, mood_ts: st.news.mood_ts || null, stats: (st.news.stats || {})[cairoDay(now)] || {}, cap: NEWS_AI_DAILY_CAP } : null, started: st.started, equity, balance: rnd(bal, 2), unrealized: rnd(unrealT, 2), open_positions: open, trades, wins, winrate: trades ? rnd(wins / trades * 100, 1) : 0, runs: st.meta.ticks, population: Object.keys(st.genomes || {}).length, generation: 0, llm_injected: 0, accounts, positions, decisions: (st.decisions || []).slice(-120), learning: {} },
     ledger: ledger.slice(-300) };
 }
 
@@ -509,6 +532,23 @@ export class Bot {
     const fin = r ? { llm_ok: true } : { llm_ok: false, note: "ملاحظة آلية (تعذّر الوصول للنموذج اليوم): " + parts + ". التطوير الجيني استمر كالمعتاد.", opinion: "رأيي (آلي): الاستمرار في الانتقاء الجيني ومراجعة الأرقام، وأي فريم يفشل بتقل حصته من الاستراتيجيات الجديدة.", genomes: [] };
     const doc = Object.assign({ day, ts: nowIso, market, stats, changes, provider: "none" }, r || {}, fin); await this.s.storage.put(key, doc); t.n = 99; await this.s.storage.put(tk, t); out.daily = doc.llm_ok ? "ok:" + doc.provider : "fallback";
   }
+  async calendar(market, qs, now) {
+    let c = await this.s.storage.get("evcal"); let dirty = false;
+    if (!c || now - c.at > 6 * 3600000) { const arrs = await Promise.all(CAL_URLS.map(u => jget(u).catch(() => null))); const old = {}; for (const e of ((c && c.ev) || [])) old[e.id] = e; if (arrs.some(a => a)) { const ev = [].concat(...arrs.map(parseCal)).map(e => Object.assign(e, old[e.id] ? { px: old[e.id].px, mid: old[e.id].mid } : {})); c = { at: now, ev }; } else c = { at: now - 5.5 * 3600000, ev: (c && c.ev) || [] }; dirty = true; }
+    const syms = market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS;
+    for (const ev of c.ev) { const dt = now - ev.ts; if (dt < 0 || dt > EV_PAUSE_POST_MS + EV_DIR_MS + 60000) continue; for (const sy of syms) { const q = qs[sy]; if (!q || q.stale || !evAffects(market, sy, ev)) continue; if (!ev.px && dt <= 4 * 60000) { /* first look inside the event minute: reference price */ } if (dt <= 4 * 60000) { ev.px = ev.px || {}; if (!ev.px[sy]) { ev.px[sy] = q.mid; dirty = true; } } else if (dt >= EV_PAUSE_POST_MS) { ev.mid = ev.mid || {}; ev.mid[sy] = q.mid; dirty = true; } } }
+    if (dirty) await this.s.storage.put("evcal", c); return c.ev.filter(e => Math.abs(now - e.ts) < 48 * 3600000);
+  }
+  async blockLog(market, st, qs, now, nowIso, blkNew) {
+    const key = "nblk:" + market; const L = (await this.s.storage.get(key)) || { items: [], stat: {} }; let ch = false;
+    for (const it of L.items) { if (it.done || now < it.due) continue; it.done = true; ch = true; if (now - it.due > 3 * 3600000) { it.expired = true; continue; } const q = qs[it.sym]; if (!q || q.stale) { it.expired = true; continue; } it.cf = rnd(it.side * (q.mid / it.p0 - 1) * 100, 3); const t = L.stat[it.f] = L.stat[it.f] || { n: 0, sum: 0, neg: 0 }; t.n++; t.sum = rnd(t.sum + it.cf, 3); if (it.cf < 0) t.neg++; }
+    for (const b of blkNew) { L.items.push(Object.assign({}, b, { due: now + 3600000, done: false })); ch = true; }
+    if (ch) { L.items = L.items.filter(x => !x.done || now - Date.parse(x.ts) < 24 * 3600000).slice(-300); await this.s.storage.put(key, L); st.meta.filt = Object.entries(L.stat).map(([f, t]) => ({ f, n: t.n, avg_cf_pct: t.n ? rnd(t.sum / t.n, 3) : 0, saved_pct: t.n ? Math.round(100 * t.neg / t.n) : null })); st.dirty = true; }
+  }
+  updateAttrib(st) { const A = st.meta.attrib = st.meta.attrib || {}; let cur = st.meta.attrib_cur || ""; let top = cur; for (const a of Object.values(st.accounts || {})) for (const t of (a.closed || [])) { if (!t.ctx || !(t.closed > cur)) continue; for (const tag of ctxTags(t.ctx)) { const x = A[tag] = A[tag] || { n: 0, w: 0, pnl: 0 }; x.n++; if (t.pnl > 0) x.w++; x.pnl = rnd(x.pnl + t.pnl_pct, 3); } if (t.closed > top) top = t.closed; } if (top !== cur) { st.meta.attrib_cur = top; st.dirty = true; } }
+  tuneWeights(st, now, nowIso) { const day = cairoDay(now); if (st.meta.tune_day === day || new Date(now + 2 * 3600000).getUTCHours() < 9) return; st.meta.tune_day = day; st.dirty = true; const A = st.meta.attrib || {}; const T = st.meta.tune = st.meta.tune || { boost: 0.5, beta: 0.5 }; const avg = k => A[k] && A[k].n ? A[k].pnl / A[k].n : null;
+    const step = (cur, lo, hi, a, b) => { if (!A[a] || !A[b] || A[a].n < 30 || A[b].n < 30) return cur; return rnd(Math.min(hi, Math.max(lo, cur + (avg(a) > avg(b) ? 0.05 : -0.05))), 2); };
+    const nb = step(T.boost, 0.25, 0.8, "news:agree", "news:none"), nt = step(T.beta, 0.2, 0.8, "leader:with", "leader:none"); if (nb !== T.boost || nt !== T.beta) st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "attrib_tune", note: "ترجيح الأخبار " + T.boost + "→" + nb + " · القائد " + T.beta + "→" + nt + " (من تشريح الصفقات)" }]).slice(-100); T.boost = nb; T.beta = nt; T.at = nowIso; }
   async newsLearn(st, nw, d, market, qs, now, nowIso, hl, out) {
     const key = "nimp:" + market; const imp = (await this.s.storage.get(key)) || { items: [], src: {} }; imp.typ = imp.typ || {}; const KC = (this.kc && this.kc[market]) || {}; const syms = market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS; const proxy = market === "forex" ? ["EURUSD=X"] : ["BTCUSDT"];
     const volOf = sym => { const e = KC[sym + "1h"]; if (e && e.kl && e.kl.length > 30) { const px = e.kl[e.kl.length - 1].c; return Math.max(1e-5, curAtr(e.kl) / px); } return market === "forex" ? 0.0012 : 0.006; };
@@ -535,9 +575,9 @@ export class Bot {
     nw.impact_pending = imp.items.filter(x => !x.done).length; nw.impact_total = imp.items.length;
     // 4) per-symbol mood = weighted sum of scored headlines (weight by source reliability, decay with age), clipped to -1..1
     // cross-source corroboration: contributions are summed per source first; a symbol backed by one source only is dampened (x0.7), two agreeing sources count fully, three or more get a small boost (x1.15). Opposite-sign sources cancel and are flagged as contested.
-    const bySrc = {}; for (const sy of syms) bySrc[sy] = {}; hl.forEach((h, idx) => { const sc = scored[idx]; if (!sc) return; const w = Math.sqrt(srcWeight(imp.src[h.src]) * srcWeight(imp.typ[kinds[idx] || "general"])); const dec = Math.pow(0.5, Math.max(0, now - h.ts) / NEWS_HALF_LIFE_MS); const sk = h.src || "?"; for (const [k, v] of Object.entries(sc)) { const val = +v; if (!isFinite(val)) continue; const add = (sy, f) => { bySrc[sy][sk] = (bySrc[sy][sk] || 0) + f * w * dec * val; }; if (k === "ALL") { for (const sy of syms) add(sy, 0.5); } else if (syms.includes(k)) add(k, 1); } });
+    const bySrc = {}, bestC = {}; for (const sy of syms) bySrc[sy] = {}; hl.forEach((h, idx) => { const sc = scored[idx]; if (!sc) return; const w = Math.sqrt(srcWeight(imp.src[h.src]) * srcWeight(imp.typ[kinds[idx] || "general"])); const dec = Math.pow(0.5, Math.max(0, now - h.ts) / NEWS_HALF_LIFE_MS); const sk = h.src || "?"; for (const [k, v] of Object.entries(sc)) { const val = +v; if (!isFinite(val)) continue; const add = (sy, f) => { const cn = f * w * dec * val; bySrc[sy][sk] = (bySrc[sy][sk] || 0) + cn; if (!bestC[sy] || Math.abs(cn) > bestC[sy].v) bestC[sy] = { src: sk, k: kinds[idx] || "general", v: Math.abs(cn) }; }; if (k === "ALL") { for (const sy of syms) add(sy, 0.5); } else if (syms.includes(k)) add(k, 1); } });
     const mood = {}; const corr = {}; for (const sy of syms) { const cs = Object.values(bySrc[sy]).map(x => Math.max(-1, Math.min(1, x))).filter(x => Math.abs(x) > 0.02); const tot = cs.reduce((a, b) => a + b, 0); const agree = cs.filter(x => Math.sign(x) === Math.sign(tot)).length; const f = !cs.length ? 1 : (agree >= 3 ? 1.15 : agree === 2 ? 1 : 0.7); mood[sy] = rnd(Math.max(-1, Math.min(1, tot * f)), 2); if (cs.length) corr[sy] = { sources: cs.length, agree, contested: cs.length > agree }; }
-    nw.mood_corr = corr; out.news.learn = { items_pending: nw.impact_pending, measured_now: measured.length, scored: Object.keys(scored).length }; return mood;
+    nw.mood_corr = corr; nw.mood_src = {}; for (const sy of syms) if (mood[sy] !== 0 && bestC[sy]) nw.mood_src[sy] = { src: bestC[sy].src, k: bestC[sy].k }; out.news.learn = { items_pending: nw.impact_pending, measured_now: measured.length, scored: Object.keys(scored).length }; return mood;
   }
   // LLM market assessor: every cycle the LLM sees one compact summary (prices, indicators per timeframe, volatility, headlines, own accounts/positions, market state) and decides per symbol block / lift / hold.
   // No successful LLM answer = no new decision (existing blocks stay). A forced close needs risk "high" AND close=true. The fixed risk guard is a separate layer.
@@ -637,7 +677,8 @@ export class Bot {
       for (const c of closed) { st.decisions.push({ ts: nowIso, kind: "exit", market, tf: c.tf, symbol: c.symbol, side: c.side, role: "champion", genome: (st.follows || {})[c.tf], reason: c.reason, pnl: c.pnl, fees: c.fees, qty_usd: c.qty_usd, entry: c.entry, exit: c.exit, why: "خروج بسبب " + c.reason + " — الصافي " + c.pnl + "$ (عمولة " + c.fees + "$)" }); }
       try { await this.newsGuard(st, market, qs, now, nowIso, out, open, kfn); } catch (e) { out.news_err = String(e).slice(0, 120); }
       // 2) entries on fresh candles (bounded work per tick)
-      let tasks = 0; const cache = {}; out.opened = [];
+      let tasks = 0; const cache = {}; out.opened = []; let evs = []; try { evs = open ? await this.calendar(market, qs, now) : []; } catch (e) { out.cal_err = String(e).slice(0, 80); } st.meta.ev_next = evs.filter(e => e.ts > now - 3600000).sort((a, b) => a.ts - b.ts).slice(0, 4).map(e => ({ t: e.title, c: e.cur, ts: iso(e.ts) }));
+      const fday = (st.meta.fday && st.meta.fday.d === cairoDay(now)) ? st.meta.fday : (st.meta.fday = { d: cairoDay(now), cand: 0, blk: 0, bypass: 0, by: {} }); const used = {}; const blkNew = []; const tune = st.meta.tune || {};
       const first = !st.meta.initialised;
       const tfOrder = TF_ORDER.filter(t => st.accounts[t]);
       try { // owner commands queued by /control, then guard evaluation
@@ -666,17 +707,21 @@ export class Bot {
           } catch (e) { out.kerr = String(e); st.meta.last_candle[key] = null; continue; }
           if (kl.length < 60) continue;
           if (newsBlocked(st, sym, now) || acct.positions.some(p => p.symbol === sym) || acct.positions.length >= MAX_POSITIONS || acct.paused || (acct.guard && (acct.guard.until === null || acct.guard.until > now))) continue;
-          const mood = moodOf(st, sym, now); const [side, score, agreeing] = signal(g, kl, fkl, mood); if (side === null) continue;
-          const na = newsAdj(g, side, mood); if (na.veto) { out.news_veto = (out.news_veto || []).concat([tf + ":" + sym + ":" + (side === 1 ? "buy" : "sell") + " mood " + mood]); st.meta.news_vetoes = (st.meta.news_vetoes || 0) + 1; st.dirty = true; continue; }
-          const q = qs[sym]; if (!q || q.stale) continue;
-          const a = curAtr(kl); cands.push({ sym, side, score, agreeing, q, a, mult: na.mult, mood });
+          const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood); if (side === null) continue;
+          const q = qs[sym]; if (!q || q.stale) continue; const a = curAtr(kl);
+          fday.cand++; st.dirty = true; const fr = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: a / q.mid, fday, used, boost: tune.boost });
+          if (!fr.ok) { fday.blk++; fday.by[fr.f] = (fday.by[fr.f] || 0) + 1; blkNew.push({ ts: nowIso, tf, sym, side, f: fr.f, p0: q.mid }); out.filtered = (out.filtered || []).concat([tf + ":" + sym + ":" + fr.f]); continue; }
+          if (fr.bypass) { fday.bypass++; out.floor_bypass = (out.floor_bypass || 0) + 1; }
+          cands.push({ sym, side, score, agreeing, q, a, mult: fr.mult, mood, fr });
         }
         // rank by signal strength (not symbol-list order) and open the strongest while slots remain
-        for (const cd of rankCands(cands)) { const { sym, side, score, agreeing, q, a } = cd;
+        for (const cd of rankCands(cands)) { const { sym, side, score, agreeing, q, a, fr, mood } = cd;
           if (acct.positions.length >= MAX_POSITIONS || acct.positions.some(p => p.symbol === sym)) continue;
+          if ((used[fr.grp] || 0) >= CORR_CAP[market] && floorOk(fday)) { fday.blk++; fday.by.corr = (fday.by.corr || 0) + 1; blkNew.push({ ts: nowIso, tf, sym, side, f: "corr", p0: q.mid }); continue; }
           const qty = rnd(acct.balance * g.size_pct, 2); if (qty < 5) continue;
           const fill = entryFillM(market, sym, side, q);
           const pos = { genome: g.id, id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * a, 8), target: rnd(fill + side * g.target_atr * a, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold_h: holdH(g), max_hold: holdCandles(holdH(g), tf), tools: agreeing, fee: fx ? 0 : FEE, market };
+          pos.ctx = { m: mood, nr: fr.na.al, lw: (() => { const L = leaderMood(st, market, now); return L === null ? null : rnd(side * (market === "crypto" ? L : usdSign(sym) * L), 2); })(), ev: fr.es ? fr.es.st : null, agr: agreeing.length, ns: mood !== null ? ((st.news.mood_src || {})[sym] || null) : null }; used[fr.grp] = (used[fr.grp] || 0) + 1;
           acct.positions.push(pos); out.opened.push(tf + ":" + sym);
           st.decisions.push({ ts: nowIso, kind: "entry", market, tf, symbol: sym, side, role: "champion", genome: g.id, gen: g.gen, score, entry_min: g.entry_min, agreeing, price_mid: rnd(q.mid, 8), entry_fill: pos.entry, qty_usd: qty, why: "إشارة " + (side === 1 ? "شراء" : "بيع") + " بقوة " + Math.abs(score) + " (حد الدخول " + g.entry_min + ") مع " + agreeing.length + " أدوات متفقة (" + agreeing.join(", ") + ")" }); st.decisions = st.decisions.slice(-200);
         }
@@ -703,13 +748,14 @@ export class Bot {
             let kl, fkl; try { fetches += need.length; kl = cache[sym + s.tf] || (cache[sym + s.tf] = await kfn(sym, s.tf)); fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await kfn(sym, ftf))); } catch (e) { continue; }
             sig++; out.sh_sig = sig; s.lc[sym] = cur; if (kl.length < 60) continue;
             const a = s.acct; if (a.positions.some(p => p.symbol === sym) || a.positions.length >= MAX_POSITIONS) continue;
-            const mood = moodOf(st, sym, now); const [side, score, agreeing] = signal(g, kl, fkl, mood); if (side === null) continue;
-            if (newsAdj(g, side, mood).veto) continue;
+            const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood); if (side === null) continue;
+            if (newsAdj(g, side, mood, tune.boost).veto) continue; { const q0 = qs[sym]; const es0 = q0 && eventState(evs, market, sym, now, side, curAtr(kl) / q0.mid); if (es0 && es0.st !== "dir-ok") continue; }
             const q = qs[sym]; if (!q || q.stale) continue; const atr = curAtr(kl); const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
             const fill = entryFillM(market, sym, side, q);
             a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold_h: holdH(g), max_hold: holdCandles(holdH(g), s.tf), tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++; s.dirty = true;
           } }
         for (const s of Object.values(sh)) if (s.acct.closed.length > 120) s.acct.closed = s.acct.closed.slice(-120);
+        try { await this.blockLog(market, st, qs, now, nowIso, blkNew); this.updateAttrib(st); this.tuneWeights(st, now, nowIso); } catch (e) { out.filt_err = String(e).slice(0, 120); }
         if (st.gpop) { try { await this.evolveStep(st, sh, market, now, nowIso, out); } catch (e) { out.evo_err = String(e).slice(0, 160); } try { await this.dailyReview(st, sh, market, now, nowIso, out); } catch (e) { out.daily_err = String(e).slice(0, 120); } }
         this.evo = (st.change_log || []).slice(-30); this.llm = (st.meta || {}).llm_note || null; this.nextEvo = ((st.meta || {}).evo_at || 0) + EVOLVE_MS;
         this.champs = st.follows || {}; this.promos = st.promotions || []; await this.s.storage.put("shdash:" + market, this.buildShDash(sh, qs, now, nowIso, market)); await this.saveSh(sh, market); { const m2 = {}; for (const s2 of Object.values(sh)) if (s2.lc) m2[s2.id] = s2.lc; const str = JSON.stringify(m2); if (str !== lcStr0) await this.s.storage.put("shlc:" + market, m2); }

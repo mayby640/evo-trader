@@ -163,6 +163,18 @@ function srcTable(n) {
   ${trows ? `<table style="font-size:12px;width:100%"><tr class="dim"><th>نوع الخبر</th><th>عينات</th><th>حرّك السعر</th><th>اتجاه صح</th><th>الوزن</th></tr>${trows}</table>` : ""}
   ${rec ? `<ul class="dim" style="font-size:12px;margin:4px 0 0;padding-inline-start:18px">${rec}</ul>` : ""}`;
 }
+function filtBox(m) {
+  const f = m.filt; if (!f) return "";
+  const nm = {news: "فيتو الأخبار", event: "حدث مجدول", corr: "حد الصفقات المرتبطة"};
+  const rows = (f.by || []).map(x => `<tr><td>${nm[x.f] || esc(x.f)}</td><td>${x.n}</td><td>${x.avg_cf_pct}%</td><td>${x.saved_pct}%</td></tr>`).join("");
+  const d = f.day || {}; const tags = Object.entries(f.attrib || {}).filter(([k]) => /^(news|leader|event):/.test(k)).map(([k, v]) => `<tr dir="ltr"><td>${esc(k)}</td><td>${v.n}</td><td>${v.n ? Math.round(100 * v.w / v.n) : 0}%</td><td>${v.n ? (v.pnl / v.n).toFixed(2) : "0"}%</td></tr>`).join("");
+  const ev = (f.ev_next || []).map(e => `<li dir="auto">${esc(e.c)} · ${esc(e.t)} · ${ts(e.ts)}</li>`).join("");
+  return `<div class="card" style="margin-top:8px;padding:8px 10px"><b>الفلاتر اللينة (تقلل وتوزن، مش بتقفل)</b>
+    <div class="dim" style="font-size:12px">النهاردة: إشارات ${d.cand || 0} · اتمنع ${d.blk || 0} · تخطي الحد الأدنى للنشاط ${d.bypass || 0} (لو المنع زاد عن 60% بعد 12 إشارة الفلاتر بتبقى ترجيح بس)${f.tune ? " · ترجيح الأخبار " + f.tune.boost + " · القائد " + f.tune.beta : ""}</div>
+    ${rows ? `<table style="font-size:12px;width:100%"><tr class="dim"><th>الفلتر</th><th>اتقاس</th><th>متوسط العائد لو دخل</th><th>وفّر خسارة</th></tr>${rows}</table>` : `<div class="dim" style="font-size:12px">القياس بعد ساعة من أول منع.</div>`}
+    ${tags ? `<table style="font-size:12px;width:100%"><tr class="dim"><th>عامل وقت الدخول</th><th>صفقات</th><th>كسب</th><th>متوسط</th></tr>${tags}</table>` : ""}
+    ${ev ? `<div class="dim" style="font-size:12px">أحداث قادمة:</div><ul class="dim" style="font-size:12px;margin:2px 0;padding-inline-start:18px">${ev}</ul>` : ""}</div>`;
+}
 function assessBox(n) {
   if (!n) return "";
   const a = n.assess;
@@ -495,7 +507,7 @@ async function renderMarket(market) {
         <button class="btn ${m.paused ? "go" : "warn"}" onclick="controlCmd('/${m.paused ? "resume" : "pause"} ${market}', this)">${m.paused ? "▶ تشغيل الكل" : "⏸ إيقاف الكل"}</button>
         <span class="dim" style="font-size:12px">حارس المخاطر: خسارة يومية ${m.limits ? m.limits.daily_loss_pct : 3}% · ${m.limits ? m.limits.consec_losses : 4} خسائر متتالية (إيقاف ${m.limits ? m.limits.cooldown_h : 6} ساعات) · هبوط ${m.limits ? m.limits.drawdown_pct : 10}% من القمة (يدوي)${m.guard && m.guard.length ? " · مفعّل: " + esc(m.guard.join(", ")) : ""}</span>
         <div class="dim" style="font-size:12px;margin-top:4px">حارس الأخبار: ${m.news ? (m.news.blocks.length ? m.news.blocks.map(b => esc(b.symbol) + " (" + esc(b.reason) + " · محظور من " + ts(b.since) + " · ينتظر قرار الـLLM لرفعه)").join(" · ") : "لا حظر حالياً") + " · عناوين جديدة آخر فحص " + m.news.fetched : "لم يعمل بعد"}</div>
-        ${assessBox(m.news)}
+        ${assessBox(m.news)}${filtBox(m)}
       </div>
     </div>
     <div class="card"><h2>منحنى الرصيد <span class="pill">Equity</span></h2>

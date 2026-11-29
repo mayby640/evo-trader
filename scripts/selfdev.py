@@ -18,20 +18,27 @@ def sh(cmd, check=False):
 def main():
     day = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
     req_id = os.environ.get("REQ_ID", "").strip()
+    dry = os.environ.get("DRYRUN", "") == "1"  # rehearsal of the merge path: fixed plugin, merges to branch selfdev-dryrun, never to main
     if req_id:
         if not re.match(r"^[a-z0-9]{1,16}$", req_id):
             return print("bad REQ_ID")
         day = day + "-" + req_id
     os.makedirs("reports", exist_ok=True)
-    rep = {"day": day, "steps": {}}
+    if dry:
+        day = "dryrun-" + day
+    rep = {"day": day, "steps": {}, "dry_run": dry}
     def finish(status, why=""):
         rep["status"], rep["why"] = status, why
         open(os.path.join(ROOT, "reports", "selfdev-%s.json" % day), "w").write(json.dumps(rep, ensure_ascii=False, indent=1))
         print(status, why)
-    try:
+    if dry:
+        prop = {"name": "dryrun_sma", "provider": "fixture", "rationale": "rehearsal fixture",
+                "code": "export default { defaults: { dryrun_sma_n: 20 }, bounds: { dryrun_sma_n: [5, 60] }, vote(p, x, ind) { const n = p.dryrun_sma_n | 0; const c = x.c; if (c.length < n + 2) return 0; const a = ind.sma(c, n); const v = a[a.length - 1]; if (v === null) return 0; return c[c.length - 1] > v ? 1 : -1; } };"}
+    else:
+      try:
         req = urllib.request.Request(W + "/selfdev/proposal" + ("?req=" + req_id if req_id else ""), headers={"User-Agent": "evo-selfdev"})
         prop = json.load(urllib.request.urlopen(req, timeout=120))
-    except Exception as e:
+      except Exception as e:
         return finish("no-proposal", "fetch failed: %s" % str(e)[:120])
     if prop.get("error"):
         return finish("no-proposal", prop["error"])
@@ -51,9 +58,13 @@ def main():
     if ok:
         t = sh("sh bot/tests/run.sh"); rep["steps"]["tests"] = {"ok": t.returncode == 0, "tail": (t.stdout + t.stderr)[-300:]}; ok = t.returncode == 0
     if ok:
-        e = sh("node scripts/edge.mjs %s" % name); rep["steps"]["edge"] = {"ok": e.returncode == 0, "out": e.stdout[-600:] + e.stderr[-200:]}; ok = e.returncode == 0
+        e = sh("node scripts/edge.mjs %s" % name); rep["steps"]["edge"] = {"ok": e.returncode == 0 or dry, "out": e.stdout[-600:] + e.stderr[-200:], "waived_in_dry_run": dry and e.returncode != 0}; ok = e.returncode == 0 or dry
     sh("git push -q -f origin selfdev/%s" % day)  # the branch is kept as the record either way
-    if ok:
+    if ok and dry:  # rehearse the merge mechanics on a throwaway branch, leave main alone
+        sh("git checkout -q -B selfdev-dryrun main && git merge -q --ff-only selfdev/%s" % day, check=True)
+        sh("git push -q -f origin selfdev-dryrun", check=True); sh("git checkout -q main")
+        finish("dryrun-merged", "plugin %s merged into branch selfdev-dryrun only (main untouched)" % name)
+    elif ok:
         sh("git checkout -q main && git merge -q --ff-only selfdev/%s" % day, check=True)
         sh("git push -q origin main && git push -q -f origin selfdev-%s-pre" % day, check=True)
         finish("merged", "plugin %s merged (needs deploy by the owner agent)" % name)

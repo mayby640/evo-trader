@@ -8,6 +8,10 @@ on:
         description: owner request id from the Telegram queue (optional)
         required: false
         default: ""
+      dry_run:
+        description: "1 = rehearse the merge path on branch selfdev-dryrun (main untouched)"
+        required: false
+        default: ""
 permissions:
   contents: write
 concurrency:
@@ -29,4 +33,5 @@ jobs:
       - name: propose, gate, merge only if everything passes
         env:
           REQ_ID: ${{ github.event.inputs.req_id }}
+          DRYRUN: ${{ github.event.inputs.dry_run }}
         run: python3 scripts/selfdev.py

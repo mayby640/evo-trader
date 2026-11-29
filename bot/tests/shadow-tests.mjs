@@ -31,6 +31,16 @@ assert(store.get("rbsum:"+market)&&store.get("rbsum:"+market).tfs, "random basel
   store.set("nblk:"+market,{v:2,items:[],stat:{cost:{n:30,sum:12,neg:5}}}); const st2={meta:{},dirty:false};
   await b.blockLog(market,st2,{},Date.parse("2026-11-29T09:30:00Z"),iso(Date.parse("2026-11-29T09:30:00Z")),[]); assert.equal(st2.meta.tune.cmult,3.5,"cost multiplier loosens only with 30+ positive net results");
   store.set("nblk:"+market,{v:2,items:[],stat:{cost:{n:29,sum:12,neg:5}}}); const st3={meta:{},dirty:false}; await b.blockLog(market,st3,{},Date.parse("2026-11-29T09:30:00Z"),iso(Date.parse("2026-11-29T09:30:00Z")),[]); assert(!(st3.meta.tune&&st3.meta.tune.cmult),"29 results: no change"); console.log("POSTEXIT OK"); }
+  { // direction-at-horizon per genome + stop-too-tight widening
+    const { stopTight, widenStop } = await import("./worker.mjs");
+    assert(!stopTight({stops:9,hit:9}),"needs 10 stops"); assert(stopTight({stops:10,hit:6}),"60% right direction"); assert(!stopTight({stops:10,hit:5}),"50% is not enough");
+    const g={id:"g-t",stop_atr:2,tf:"15m"}; const w=widenStop(g,"e-new"); assert(w.stop_atr===2.6&&w.id==="e-new"&&w.gen===1,"widened x1.3 "+w.stop_atr); assert(widenStop({stop_atr:3.9},"x").stop_atr===4,"capped at the bound");
+    const T0=Date.parse("2026-11-29T09:00:00Z"); const iso=x=>new Date(x).toISOString(); store.delete("px:"+market);
+    const rec=(n,ex)=>({genome:"g-d",symbol:"AAAUSDT",side:-1,entry:100,entry_mid:100,exit:ex,exit_mid:ex,reason:"stop-live",closed:iso(T0+n),target:90});
+    const st={accounts:{"15m":{closed:[rec(1000,101),rec(2000,101)]}}};
+    await b.postExit(st,{},market,{AAAUSDT:{mid:99,stale:false}},T0+60000,iso(T0+60000));
+    await b.postExit(st,{},market,{AAAUSDT:{mid:99,stale:false}},T0+7*3600000,iso(T0+7*3600000));
+    const gs=store.get("px:"+market).gstat["g-d"]; assert(gs&&gs.stops===2&&gs.hit===2,"short stopped at 101, price 99 at horizon = direction right "+JSON.stringify(gs)); console.log("DIRHORIZON OK"); }
 const d=store.get("dash:"+market); assert(!JSON.stringify(d).includes('"genome"')||true);
 const real=d.summary.positions.length; const sd2=store.get("shdash:"+market);
 console.log("real positions",real,"training positions",sd2.positions.length,"entries via shadows",tot);

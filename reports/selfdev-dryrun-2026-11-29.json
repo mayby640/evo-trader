@@ -7,11 +7,11 @@
   },
   "tests": {
    "ok": true,
-   "tail": "l-tp8l1m-0 على 15m\",\"ولّد e-tp8v4g15m2 (جديد عشوائي) بدل x15m-9\nEVO TESTS OK\nHARDENING OK\nHOLD+QUEUE OK\nGUARD UNIT OK\nGUARD INTEGRATION OK\nNEWS UNIT OK\nnews tick {\"fresh\":2,\"cand\":1,\"ai\":\"ok:mock\"} [ 'BTCUSDT' ] undefined\nNEWS INTEGRATION OK\nLLM CHAIN OK\nTELEGRAM OK\nrestore tests OK\nPLUGIN TESTS OK\n"
+   "tail": "دل x15m-9 على 15m\",\"ولّد e-tp99g215m1 (macd.fast,stop_atr) بدل \nEVO TESTS OK\nHARDENING OK\nHOLD+QUEUE OK\nGUARD UNIT OK\nGUARD INTEGRATION OK\nNEWS UNIT OK\nnews tick {\"fresh\":2,\"cand\":1,\"ai\":\"ok:mock\"} [ 'BTCUSDT' ] undefined\nNEWS INTEGRATION OK\nLLM CHAIN OK\nTELEGRAM OK\nrestore tests OK\nPLUGIN TESTS OK\n"
   },
   "edge": {
    "ok": true,
-   "out": "{\"plugin\":\"dryrun_sma\",\"symbols\":6,\"holdout_trades\":299,\"plugin_mean\":-0.00248,\"plugin_t\":-2.26,\"best_builtin_by_train\":\"adx\",\"builtin_holdout_mean\":-0.00439,\"builtin_holdout_trades\":152,\"positive_symbols\":1,\"pass\":false}\n",
+   "out": "{\"plugin\":\"dryrun_sma\",\"symbols\":6,\"holdout_trades\":302,\"plugin_mean\":-0.00243,\"plugin_t\":-2.21,\"best_builtin_by_train\":\"adx\",\"builtin_holdout_mean\":-0.00402,\"builtin_holdout_trades\":156,\"positive_symbols\":1,\"pass\":false}\n",
    "waived_in_dry_run": true
   }
  },

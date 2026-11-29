@@ -91,4 +91,7 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   await hook("قولي اخر الاخبار",555); assert.equal(sent.length,0); assert.equal(seenP.length,0);
   await hook("قولي اخر الاخبار"); assert.equal(sent.length,1); assert.equal(sent[0].body.text,"الوضع هادي"); assert(seenP[0].includes("STATE:")&&seenP[0].includes("PAPER")&&seenP[0].includes("QUESTION: قولي اخر الاخبار"));
   await hook("/random"); assert.equal(seenP.length,1); globalThis.fetch=rf2;
+  // suggestions: sent to the paired chat, rate limited (2h gap, 3/day, same key once per 24h)
+  sent.length=0; assert.equal(await t.suggest("k1","اقتراح تجريبي طويل كفاية"),true); assert(sent[0].body.text.includes("نفذ")&&sent[0].body.text.includes("اقتراح")); assert.equal(await t.suggest("k2","تاني"),false); assert.equal(sent.length,1);
+  const sg0=store2.get("sugg"); sg0.last=0; store2.set("sugg",sg0); assert.equal(await t.suggest("k1","نفس المفتاح"),false); assert.equal(await t.suggest("k3","مختلف"),true); assert.equal(sent.length,2);
   console.log("TELEGRAM OK"); globalThis.fetch=rf; }

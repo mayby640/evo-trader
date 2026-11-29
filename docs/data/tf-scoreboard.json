@@ -1,0 +1,80 @@
+{
+ "tfs": {
+  "5m": {
+   "wins": 1,
+   "losses": 0,
+   "trades": 1,
+   "net_pct": 0.281,
+   "last_closed": "2026-11-28T21:31:44Z",
+   "keys_at_last": [
+    "LINKUSDT|2026-11-28T20:23:46Z|2026-11-28T21:31:44Z"
+   ],
+   "tier": "experimental",
+   "win_rate": 1,
+   "progress": "1/100",
+   "champion_gate": "unknown",
+   "status": "جمع بيانات"
+  },
+  "15m": {
+   "wins": 0,
+   "losses": 4,
+   "trades": 4,
+   "net_pct": -2.48,
+   "last_closed": "2026-11-29T05:21:44Z",
+   "keys_at_last": [
+    "BTCUSDT|2026-11-28T19:21:54Z|2026-11-29T05:21:44Z"
+   ],
+   "tier": "experimental",
+   "win_rate": 0,
+   "progress": "4/100",
+   "champion_gate": "unknown",
+   "status": "جمع بيانات"
+  },
+  "1h": {
+   "wins": 0,
+   "losses": 0,
+   "trades": 0,
+   "net_pct": 0,
+   "last_closed": "",
+   "keys_at_last": [],
+   "tier": "main",
+   "win_rate": null,
+   "progress": "0/100",
+   "champion_gate": "fail",
+   "status": "جمع بيانات"
+  },
+  "4h": {
+   "wins": 1,
+   "losses": 0,
+   "trades": 1,
+   "net_pct": 1.713,
+   "last_closed": "2026-11-29T10:50:44Z",
+   "keys_at_last": [
+    "BNBUSDT|2026-11-28T16:15:14Z|2026-11-29T10:50:44Z"
+   ],
+   "tier": "main",
+   "win_rate": 1,
+   "progress": "1/100",
+   "champion_gate": "fail",
+   "status": "جمع بيانات"
+  },
+  "1d": {
+   "wins": 1,
+   "losses": 0,
+   "trades": 1,
+   "net_pct": 1.508,
+   "last_closed": "2026-11-29T10:50:44Z",
+   "keys_at_last": [
+    "BNBUSDT|2026-11-28T19:21:54Z|2026-11-29T10:50:44Z"
+   ],
+   "tier": "main",
+   "win_rate": 1,
+   "progress": "1/100",
+   "champion_gate": "weak",
+   "status": "جمع بيانات"
+  }
+ },
+ "real_money_ready": false,
+ "generated": "2026-11-29T14:48:28.948Z",
+ "ready_after": 100
+}

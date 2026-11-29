@@ -16,7 +16,7 @@ const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v));
 const s={storage:{get:async k=>store.has(k)?clone(store.get(k)):undefined,put:async(k,v)=>{ if(typeof k==="object"&&v===undefined){for(const [x,y] of Object.entries(k))store.set(x,clone(y));} else store.set(k,clone(v)); },delete:async k=>store.delete(k)}};
 let aiCalls=0, aiAnswer='{"alerts":[{"i":1,"symbols":["BTC"],"risk":"high","reason_ar":"اختراق منصة"}]}';
 const env={AI:{run:async()=>{aiCalls++; if(aiAnswer==="THROW") throw new Error("quota"); return {response:aiAnswer};}}};
-const b=new Bot(s,env); b.noAssess=true; b.llmFn=async(e,prompt)=>{ aiCalls++; if(aiAnswer==="THROW") throw new Error("quota"); assert(prompt.includes("Exchange")||prompt.includes("exchange")||prompt.includes("SOL")||prompt.includes("hacked")); return {text:aiAnswer,provider:"mock"}; }; await b.tick("crypto");
+const b=new Bot(s,env); b.noAssess=true; b.noDaily=true; b.llmFn=async(e,prompt)=>{ aiCalls++; if(aiAnswer==="THROW") throw new Error("quota"); assert(prompt.includes("Exchange")||prompt.includes("exchange")||prompt.includes("SOL")||prompt.includes("hacked")); return {text:aiAnswer,provider:"mock"}; }; await b.tick("crypto");
 let st=store.get("st:crypto"); const open0=Object.values(st.accounts).flatMap(a=>a.positions); const btc0=open0.filter(p=>p.symbol==="BTCUSDT").length; const other0=open0.length-btc0;
 // make sure a BTC position exists for the test
 if(!btc0){ const a=st.accounts["15m"]; const ref=open0[0]||{}; a.positions.push({id:"test-btc",symbol:"BTCUSDT",side:1,entry:60000,entry_mid:60000,qty_usd:100,stop:1,target:999999,opened:new Date().toISOString(),trail:false,best:60000,max_hold:999,market:"crypto",tools:[]}); store.set("st:crypto",st); }

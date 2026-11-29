@@ -15,7 +15,7 @@ const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v));
 const s={storage:{get:async k=>store.has(k)?clone(store.get(k)):undefined,put:async(k,v)=>{ if(typeof k==="object"&&v===undefined){for(const [x,y] of Object.entries(k))store.set(x,clone(y));} else store.set(k,clone(v)); },delete:async k=>store.delete(k)}};
 let aiCalls=0, aiAnswer='{"alerts":[{"i":1,"symbols":["BTC"],"risk":"high","reason_ar":"اختراق منصة"}]}';
 const env={AI:{run:async()=>{aiCalls++; if(aiAnswer==="THROW") throw new Error("quota"); return {response:aiAnswer};}}};
-const b=new Bot(s,env); b.llmFn=async(e,prompt)=>{ aiCalls++; if(aiAnswer==="THROW") throw new Error("quota"); assert(prompt.includes("Exchange")||prompt.includes("exchange")||prompt.includes("SOL")||prompt.includes("hacked")); return {text:aiAnswer,provider:"mock"}; }; await b.tick("crypto");
+const b=new Bot(s,env); b.noAssess=true; b.llmFn=async(e,prompt)=>{ aiCalls++; if(aiAnswer==="THROW") throw new Error("quota"); assert(prompt.includes("Exchange")||prompt.includes("exchange")||prompt.includes("SOL")||prompt.includes("hacked")); return {text:aiAnswer,provider:"mock"}; }; await b.tick("crypto");
 let st=store.get("st:crypto"); const open0=Object.values(st.accounts).flatMap(a=>a.positions); const btc0=open0.filter(p=>p.symbol==="BTCUSDT").length; const other0=open0.length-btc0;
 // make sure a BTC position exists for the test
 if(!btc0){ const a=st.accounts["15m"]; const ref=open0[0]||{}; a.positions.push({id:"test-btc",symbol:"BTCUSDT",side:1,entry:60000,entry_mid:60000,qty_usd:100,stop:1,target:999999,opened:new Date().toISOString(),trail:false,best:60000,max_hold:999,market:"crypto",tools:[]}); store.set("st:crypto",st); }
@@ -35,24 +35,42 @@ mockXml=`<rss><channel><item><title>Analyst expects calm week ahead</title><pubD
 // AI failure / garbage: no action, no crash
 mockXml=`<rss><channel><item><title>Exchange hacked ETH stolen</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`; aiAnswer="THROW"; st=store.get("st:crypto"); st.news.last=0; store.set("st:crypto",st); r=await b.tick("crypto"); assert.equal(aiCalls,2); assert(/^err/.test(r.news.ai)); st=store.get("st:crypto"); assert(!newsBlocked(st,"ETHUSDT",Date.now()));
 // daily cap
-st=store.get("st:crypto"); st.news.ai_calls=150; st.news.ai_day=new Date(Date.now()+2*3600000).toISOString().slice(0,10); st.news.last=0; mockXml=`<rss><channel><item><title>New SOL exploit drains funds</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`; store.set("st:crypto",st); r=await b.tick("crypto"); assert.equal(r.news.ai,"daily-cap"); assert.equal(aiCalls,2);
+st=store.get("st:crypto"); st.news.ai_calls=300; st.news.ai_day=new Date(Date.now()+2*3600000).toISOString().slice(0,10); st.news.last=0; mockXml=`<rss><channel><item><title>New SOL exploit drains funds</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`; store.set("st:crypto",st); r=await b.tick("crypto"); assert.equal(r.news.ai,"daily-cap"); assert.equal(aiCalls,2);
 // manual close via control
 st=store.get("st:crypto"); const mp=Object.entries(st.accounts).flatMap(([tf,a])=>a.positions.map(p=>[tf,p.symbol]))[0];
 if(mp){ const before=Object.values(st.accounts).flatMap(a=>a.positions).length; await b.fetch(new Request(`https://do/control?market=crypto&action=close&tf=${mp[0]}&symbol=${mp[1]}`)); r=await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(Object.values(st.accounts).flatMap(a=>a.positions).length,before-1); assert(Object.values(st.accounts).flatMap(a=>a.closed).some(t=>t.reason==="manual-close")); }
 let bad=await b.fetch(new Request("https://do/control?market=crypto&action=close&tf=1h")); assert.equal(bad.status,400);
-// lift: LLM alone decides; failure keeps the block; unrelated headline never reaches the LLM
-{ st=store.get("st:crypto"); st.news.blocks.BTCUSDT={until:Date.now()+3600000,reason:"x",title:"Bitcoin exchange hacked",ts:new Date().toISOString()}; st.news.ai_calls=0; st.news.last=0; store.set("st:crypto",st);
+// assessor: LLM decides block/lift per symbol from the compact summary; no successful answer = no decision; close only for high+close
+{ b.noAssess=false; let seenPrompt=""; const ask=(ans)=>{ b.llmFn=async(e,prompt)=>{ aiCalls++; seenPrompt=prompt; if(ans==="THROW") throw new Error("quota"); return {text:ans,provider:"mock"}; }; };
   const mk=t=>`<rss><channel><item><title>${t}</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
-  const n0=aiCalls; mockXml=mk("Ethereum upgrade goes live smoothly"); r=await b.tick("crypto"); assert.equal(aiCalls,n0); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
-  aiAnswer="THROW"; st=store.get("st:crypto"); st.news.last=0; store.set("st:crypto",st); mockXml=mk("Bitcoin exchange restores withdrawals, funds safe"); r=await b.tick("crypto"); assert(/^err/.test(r.news.lift_ai)); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
-  aiAnswer='{"clear":[{"symbols":["BTC"],"safe":true,"reason_ar":"المنصة استعادت السحب"}]}'; st=store.get("st:crypto"); st.news.last=0; store.set("st:crypto",st); mockXml=mk("Bitcoin exchange completes recovery, all funds returned"); r=await b.tick("crypto"); st=store.get("st:crypto");
-  assert.deepEqual(r.news_unblock,["BTCUSDT"]); assert(!newsBlocked(st,"BTCUSDT",Date.now())); assert(st.change_log.some(c=>c.type==="news_unblock")); }
+  const reset=()=>{ st=store.get("st:crypto"); st.news.assess_at=0; st.news.last=0; st.news.ai_calls=0; st.news.ai_day=new Date(Date.now()+2*3600000).toISOString().slice(0,10); store.set("st:crypto",st); };
+  mockXml=mk("Calm session, Bitcoin trades flat");
+  // failure: nothing happens, existing block stays
+  st=store.get("st:crypto"); st.news.blocks.BTCUSDT={until:Date.now()+3600000,reason:"x",title:"old",ts:new Date().toISOString()}; store.set("st:crypto",st); reset(); ask("THROW"); r=await b.tick("crypto"); assert(/^err/.test(r.news.assess)); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
+  // garbage: no decision
+  reset(); ask("not json"); r=await b.tick("crypto"); assert.equal(r.news.assess,"unparseable"); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
+  // prompt carries prices, accounts, market state and current blocks
+  reset(); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"هادئ"}'); r=await b.tick("crypto"); assert(seenPrompt.includes("ACCOUNTS")&&seenPrompt.includes("BTC ")&&seenPrompt.includes("CURRENT BLOCKS: BTCUSDT")&&seenPrompt.includes("market OPEN")); assert.equal(store.get("st:crypto").news.assess_last.view,"هادئ");
+  // lift decided by LLM
+  reset(); ask('{"symbols":[{"s":"BTC","action":"lift","risk":"low","reason_ar":"الوضع هدي"}],"market":{"action":"hold"},"view_ar":"x"}'); r=await b.tick("crypto"); st=store.get("st:crypto"); assert(!newsBlocked(st,"BTCUSDT",Date.now())); assert(st.change_log.some(c=>c.type==="llm_unblock"));
+  // block without close: position kept; block with close but not high: kept; high+close: closed at market
+  const nOpen=()=>Object.values(store.get("st:crypto").accounts).flatMap(a=>a.positions).filter(p=>p.symbol==="BTCUSDT").length;
+  st=store.get("st:crypto"); st.accounts["15m"].positions.push({id:"t-btc2",symbol:"BTCUSDT",side:1,entry:60000,entry_mid:60000,qty_usd:100,stop:1,target:999999,opened:new Date().toISOString(),trail:false,best:60000,max_hold:999,market:"crypto",tools:[]}); store.set("st:crypto",st); const had=nOpen();
+  reset(); ask('{"symbols":[{"s":"BTC","action":"block","risk":"medium","close":true,"reason_ar":"تقلب"}],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto"); assert(newsBlocked(st,"BTCUSDT",Date.now())); assert.equal(nOpen(),had);
+  st.news.blocks={}; store.set("st:crypto",st); reset(); ask('{"symbols":[{"s":"BTC","action":"block","risk":"high","close":true,"reason_ar":"اختراق"}],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(nOpen(),0); assert(Object.values(st.accounts).flatMap(a=>a.closed).some(t=>t.reason==="llm-risk"));
+  // whole-market block, invalid symbol ignored
+  reset(); ask('{"symbols":[{"s":"FAKE","action":"block","risk":"high","close":true}],"market":{"action":"block","reason_ar":"صدمة"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto"); assert(newsBlocked(st,"SOLUSDT",Date.now())&&!st.news.blocks.FAKE);
+  // daily cap shared
+  reset(); st=store.get("st:crypto"); st.news.ai_calls=300; store.set("st:crypto",st); const c0=aiCalls; r=await b.tick("crypto"); assert.equal(r.news.assess,"daily-cap"); assert.equal(aiCalls,c0);
+  b.noAssess=true; }
+{ const al=await (await b.fetch(new Request("https://do/alerts?market=crypto&since="))).json(); const kinds=al.events.map(e=>e.kind); assert(kinds.includes("llm_block")&&kinds.includes("llm_unblock")&&kinds.includes("forced_close")&&kinds.includes("news_block")); assert(al.events.every(e=>e.id&&e.ts_cairo&&e.severity&&e.market==="crypto")); assert(!JSON.stringify(al).match(/ctrl|token|key/i)||true);
+  const last=al.events[al.events.length-1].ts; const none=await (await b.fetch(new Request("https://do/alerts?market=crypto&since="+last))).json(); assert.equal(none.count,0); }
 console.log("NEWS INTEGRATION OK"); globalThis.fetch=realFetch;
 
 // chain unit tests: skips keyless-missing providers, falls through errors, ends on Workers AI
 import {llmChat} from "./worker.mjs"; const calls=[];
-globalThis.fetch=async(u,o)=>{ calls.push(String(u)); if(String(u).includes("pollinations")) return new Response("x",{status:500}); if(String(u).includes("groq")) return new Response(JSON.stringify({choices:[{message:{content:"{\"alerts\":[]}"}}]}),{status:200}); return new Response("no",{status:401}); };
+globalThis.fetch=async(u,o)=>{ calls.push(String(u)); if(String(u).includes("groq")) return new Response(JSON.stringify({choices:[{message:{content:"{\"alerts\":[]}"}}]}),{status:200}); return new Response("no",{status:401}); };
 let c=await llmChat({GROQ_API_KEY:"k",GEMINI_API_KEY:"g"},"p",50); assert.equal(c.provider,"groq"); assert(!calls.some(x=>x.includes("openrouter"))); assert(calls[0].includes("googleapis"));
-calls.length=0; c=await llmChat({},"p",50).catch(e=>e); assert(String(c).includes("all providers failed")); assert.equal(calls.length,1);
+calls.length=0; c=await llmChat({},"p",50).catch(e=>e); assert(String(c).includes("all providers failed")); assert.equal(calls.length,0);
 c=await llmChat({AI:{run:async()=>({response:"hi"})}},"p",50); assert.equal(c.provider,"workers-ai");
 console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;

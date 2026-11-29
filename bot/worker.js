@@ -45,9 +45,17 @@ function obv(c, v) { const o = new Array(c.length).fill(0); for (let i = 1; i < 
 function roc(c, p = 10) { const o = new Array(c.length).fill(null); for (let i = p; i < c.length; i++) { const b = c[i - p]; if (b) o[i] = (c[i] - b) / b * 100; } return o; }
 const last = s => (s.length && s[s.length - 1] !== null) ? s[s.length - 1] : null;
 
+// ---------- plugins (self-development: tools added under bot/plugins/**, bundled at build time, pure functions only) ----------
+const LIBS = {}; /*@@LIBS@@*/
+const PLUGINS = {}; /*@@PLUGINS@@*/
+const PLUGIN_OFF = new Set(), PLUGIN_ERR = {}, PLUGIN_MAX_ERR = 5;
+function pluginVote(name, p, x) { const pl = PLUGINS[name]; if (!pl || PLUGIN_OFF.has(name)) return 0;
+  try { const z = pl.vote(p, x, { ema, sma, rsi, macd, bollinger, stoch, atr, adx, obv, roc, last, libs: LIBS }); if (typeof z !== "number" || !isFinite(z)) throw new Error("bad vote"); return z > 0 ? 1 : z < 0 ? -1 : 0; }
+  catch (e) { PLUGIN_ERR[name] = (PLUGIN_ERR[name] || 0) + 1; if (PLUGIN_ERR[name] >= PLUGIN_MAX_ERR) PLUGIN_OFF.add(name); return 0; } }
 // ---------- genome signal (port of bot/genome.py; news tool abstains) ----------
 function vote(name, p, x) {
   const { c, h, l, v } = x;
+  if (PLUGINS[name]) return pluginVote(name, p, x);
   if (name === "ema_trend") { const f = last(ema(c, p.fast | 0)), s = last(ema(c, p.slow | 0)); if (f === null || s === null) return 0; return f > s ? 1 : f < s ? -1 : 0; }
   if (name === "rsi") { const r = last(rsi(c, p.period | 0)); if (r === null) return 0; if ((p.mode || "rev") === "rev") { if (r < p.lo) return 1; if (r > p.hi) return -1; } else { if (r > p.hi - 15) return 1; if (r < p.lo + 15) return -1; } return 0; }
   if (name === "macd") { const hist = macd(c, p.fast | 0, p.slow | 0, p.signal | 0)[2].filter(z => z !== null); if (hist.length < 2) return 0; const scale = Math.abs(c[c.length - 1]) * 0.001 || 1e-9; const a = hist[hist.length - 1], b = hist[hist.length - 2]; if (a > scale && a > b) return 1; if (a < -scale && a < b) return -1; return 0; }
@@ -90,6 +98,7 @@ const entryFillM = (market, sym, side, q) => market === "forex" ? fxEntryFill(sy
 // ---------- evolution (port of bot/evolution.py + genome.mutate, seeded RNG so it runs inside the Worker) ----------
 const TOOL_DEFAULTS = {ema_trend:{fast:9,slow:21},rsi:{period:14,lo:30,hi:70,mode:"rev"},macd:{fast:12,slow:26,signal:9},bollinger:{period:20,mult:2},stoch:{k:14,d:3},adx:{period:14,min:20},obv:{period:10},roc:{period:10},news:{threshold:2}};
 const PARAM_BOUNDS = {fast:[3,60],slow:[10,200],signal:[2,30],period:[3,60],lo:[10,45],hi:[55,90],mult:[1,3.5],k:[5,30],d:[2,10],min:[10,40],threshold:[1,5]};
+for (const [n, pl] of Object.entries(PLUGINS)) { TOOL_DEFAULTS[n] = Object.assign({}, pl.defaults); Object.assign(PARAM_BOUNDS, pl.bounds || {}); }
 const GBOUNDS = {entry_min:[2,4.5],stop_atr:[1,4],target_atr:[1.5,6],size_pct:[0.04,0.18]};
 const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 3, MIN_TRADES_PROMOTE = 5, PROMOTE_MARGIN = 0.5;
 const LLM_FEED_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/v4/llm-feed.json";
@@ -114,7 +123,7 @@ function validateLlmGenome(seed, tfs) { try { const tools = {}; for (const [n, p
 // ---------- news guard (public RSS -> keyword prefilter -> Workers AI classification -> close + block, paper only) ----------
 const NEWS_FEEDS = { crypto: ["https://www.coindesk.com/arc/outboundfeeds/rss/", "https://cointelegraph.com/rss"],
   forex: ["https://feeds.bbci.co.uk/news/business/rss.xml", "https://feeds.content.dowjones.io/public/rss/mw_marketpulse", "https://www.cnbc.com/id/10000664/device/rss/rss.html", "https://www.federalreserve.gov/feeds/press_all.xml"] };
-const NEWS_EVERY_MS = 10 * 60000, NEWS_BLOCK_MS = 365 * 86400000, NEWS_ALL_BLOCK_MS = 365 * 86400000, /* no timer: a block ends only when the LLM clears it */ NEWS_MAX_AGE_MS = 3 * 3600000, NEWS_AI_DAILY_CAP = 150, NEWS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct";
+const NEWS_EVERY_MS = 10 * 60000, NEWS_BLOCK_MS = 365 * 86400000, NEWS_ALL_BLOCK_MS = 365 * 86400000, /* no timer: a block ends only when the LLM clears it */ NEWS_MAX_AGE_MS = 3 * 3600000, NEWS_AI_DAILY_CAP = 300, ASSESS_EVERY_MS = 10 * 60000, NEWS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct";
 const RISK_RE = /\b(hack(ed|s)?|exploit(ed|s)?|breach|stolen|theft|ban(s|ned)?|lawsuit|sues?|sued|charges?|fraud|bankrupt\w*|insolven\w*|halt(ed|s)?|suspend\w*|depeg\w*|collaps\w*|crash\w*|plung\w*|emergency|sanction\w*|war|attack\w*|default\w*|rate (hike|cut)|intervention|downgrad\w*|delist\w*|rug ?pull|liquidat\w*)\b/i;
 const CRYPTO_ALIAS = { BTCUSDT: /bitcoin|\bbtc\b/i, ETHUSDT: /ethereum|\bether\b|\beth\b/i, BNBUSDT: /\bbnb\b|binance/i, SOLUSDT: /solana|\bsol\b/i, XRPUSDT: /\bxrp\b|ripple/i, DOGEUSDT: /dogecoin|\bdoge\b/i, ADAUSDT: /cardano|\bada\b/i, AVAXUSDT: /avalanche|\bavax\b/i, LINKUSDT: /chainlink|\blink\b/i, TRXUSDT: /\btron\b|\btrx\b/i, DOTUSDT: /polkadot|\bdot\b/i, LTCUSDT: /litecoin|\bltc\b/i, NEARUSDT: /\bnear\b/i, UNIUSDT: /uniswap|\buni\b/i, ATOMUSDT: /cosmos|\batom\b/i, SUIUSDT: /\bsui\b/i };
 const CCY_ALIAS = { USD: /dollar|\busd\b|\bfed\b|federal reserve|treasury/i, EUR: /\beuro\b|\beur\b|\becb\b|eurozone/i, GBP: /pound|sterling|\bgbp\b|bank of england|\bboe\b/i, JPY: /\byen\b|\bjpy\b|bank of japan|\bboj\b/i, AUD: /aussie|\baud\b|\brba\b|australia/i, CAD: /loonie|\bcad\b|bank of canada|\bboc\b|canada/i, CHF: /franc|\bchf\b|\bsnb\b|swiss/i, NZD: /kiwi|\bnzd\b|\brbnz\b|new zealand/i };
@@ -131,6 +140,10 @@ function parseAiAlerts(text, n, market) { let j; try { const m = String(text).ma
   const allowed = new Set((market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS)); const short = {}; for (const sy of allowed) short[sy.replace("USDT", "").replace("=X", "")] = sy;
   for (const a of (j.alerts || [])) { if (!a || a.risk !== "high" || !(a.i >= 1 && a.i <= n)) continue; const syms = []; for (const x of (a.symbols || [])) { const k = String(x).toUpperCase(); if (k === "ALL") syms.push("ALL"); else if (allowed.has(k)) syms.push(k); else if (short[k]) syms.push(short[k]); }
     if (syms.length) out.push({ i: a.i, symbols: [...new Set(syms)], reason: String(a.reason_ar || a.reason || "").slice(0, 200) }); } return out; }
+function parseAssess(text, market) { let j; try { const m = String(text).match(/\{[\s\S]*\}/); j = JSON.parse(m ? m[0] : text); } catch (e) { return null; } if (!j || typeof j !== "object") return null;
+  const allowed = new Set((market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS)); const short = {}; for (const sy of allowed) short[sy.replace("USDT", "").replace("=X", "")] = sy; const out = { symbols: [], market: { action: "hold", reason: "" }, view: String(j.view_ar || "").slice(0, 300) };
+  for (const a of (j.symbols || [])) { if (!a || !["block", "lift"].includes(a.action)) continue; const k = String(a.s || "").toUpperCase(); const sym = allowed.has(k) ? k : short[k]; if (!sym) continue; out.symbols.push({ sym, action: a.action, risk: ["high", "medium", "low"].includes(a.risk) ? a.risk : "low", close: a.close === true, reason: String(a.reason_ar || "").slice(0, 200) }); }
+  if (j.market && ["block", "lift"].includes(j.market.action)) out.market = { action: j.market.action, reason: String(j.market.reason_ar || "").slice(0, 200) }; return out; }
 function parseAiClear(text, market) { let j; try { const m = String(text).match(/\{[\s\S]*\}/); j = JSON.parse(m ? m[0] : text); } catch (e) { return []; } const out = [];
   const allowed = new Set((market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS)); const short = {}; for (const sy of allowed) short[sy.replace("USDT", "").replace("=X", "")] = sy;
   for (const a of (j.clear || [])) { if (!a || a.safe !== true) continue; const syms = []; for (const x of (a.symbols || [])) { const k = String(x).toUpperCase(); if (k === "ALL") syms.push("ALL"); else if (allowed.has(k)) syms.push(k); else if (short[k]) syms.push(short[k]); }
@@ -140,17 +153,16 @@ function parseAiClear(text, market) { let j; try { const m = String(text).match(
 const LLM_PROVIDERS = [
   { name: "gemini", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: "GEMINI_API_KEY", model: "gemini-2.5-flash" },
   { name: "groq", base: "https://api.groq.com/openai/v1", key: "GROQ_API_KEY", model: "openai/gpt-oss-120b" },
-  { name: "openrouter", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", model: "openrouter/free" },
-  { name: "pollinations", base: "https://text.pollinations.ai/openai", key: "", model: "openai" }];
+  { name: "openrouter", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", model: "openrouter/free" }];
 async function llmChat(env, prompt, maxTokens) {
   const errs = [];
   for (const pr of LLM_PROVIDERS) {
     const key = pr.key ? (env && env[pr.key]) : ""; if (pr.key && !key) continue;
     try { const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 12000);
       const r = await fetch(pr.base + "/chat/completions", { method: "POST", signal: ctl.signal, headers: Object.assign({ "content-type": "application/json" }, key ? { authorization: "Bearer " + key } : {}), body: JSON.stringify({ model: pr.model, messages: [{ role: "user", content: prompt }], max_tokens: maxTokens, temperature: 0.2 }) }); clearTimeout(to);
-      if (!r.ok) { errs.push(pr.name + ":" + r.status); continue; }
+      if (env && env.__stat) env.__stat(pr.name, r.status, r.headers); if (!r.ok) { errs.push(pr.name + ":" + r.status); continue; }
       const j = await r.json(); const t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content; if (t) return { text: t, provider: pr.name }; errs.push(pr.name + ":empty");
-    } catch (e) { errs.push(pr.name + ":" + String(e).slice(0, 30)); } }
+    } catch (e) { if (env && env.__stat) env.__stat(pr.name, 0, null); errs.push(pr.name + ":" + String(e).slice(0, 30)); } }
   if (env && env.AI) { try { const r = await env.AI.run(NEWS_AI_MODEL, { messages: [{ role: "user", content: prompt }], max_tokens: maxTokens }); const t = r && (r.response || r.result); if (t) return { text: typeof t === "string" ? t : JSON.stringify(t), provider: "workers-ai" }; errs.push("workers-ai:empty"); } catch (e) { errs.push("workers-ai:" + String(e).slice(0, 30)); } }
   throw new Error("all providers failed " + errs.join(","));
 }
@@ -242,7 +254,7 @@ function buildDash(st, qs, now, nowIso, market) {
   const ledger = []; for (const [tf, a] of Object.entries(st.accounts)) for (const t of a.closed) ledger.push(Object.assign({ tf, market }, t));
   ledger.sort((x, y) => (x.closed || "").localeCompare(y.closed || ""));
   return { generated: nowIso, equity,
-    summary: { market, paused: Object.values(st.accounts).length > 0 && Object.values(st.accounts).every(x => x.paused), guard: Object.entries(st.accounts).filter(([, x]) => x.guard && (x.guard.until === null || x.guard.until > now)).map(([tf, x]) => tf + ':' + x.guard.reason), limits: GUARD, news: st.news ? { blocks: Object.entries(st.news.blocks || {}).filter(([, b]) => b.until > now).map(([k, b]) => ({ symbol: k, since: b.ts, title: (b.title || "").slice(0, 120), reason: b.reason })), log: (st.news.log || []).slice(-5), fetched: st.news.fetched || 0, feeds: st.news.feeds || {}, ai_last: st.news.ai_last || null, ai_calls_today: st.news.ai_calls || 0 } : null, started: st.started, equity, balance: rnd(bal, 2), unrealized: rnd(unrealT, 2), open_positions: open, trades, wins, winrate: trades ? rnd(wins / trades * 100, 1) : 0, runs: st.meta.ticks, population: Object.keys(st.genomes || {}).length, generation: 0, llm_injected: 0, accounts, positions, decisions: (st.decisions || []).slice(-120), learning: {} },
+    summary: { market, paused: Object.values(st.accounts).length > 0 && Object.values(st.accounts).every(x => x.paused), guard: Object.entries(st.accounts).filter(([, x]) => x.guard && (x.guard.until === null || x.guard.until > now)).map(([tf, x]) => tf + ':' + x.guard.reason), limits: GUARD, news: st.news ? { blocks: Object.entries(st.news.blocks || {}).filter(([, b]) => b.until > now).map(([k, b]) => ({ symbol: k, src: b.src || "news", since: b.ts, title: (b.title || "").slice(0, 120), reason: b.reason })), log: (st.news.log || []).slice(-5), fetched: st.news.fetched || 0, feeds: st.news.feeds || {}, ai_last: st.news.ai_last || null, ai_calls_today: st.news.ai_calls || 0, assess: st.news.assess_last || null, stats: (st.news.stats || {})[cairoDay(now)] || {}, cap: NEWS_AI_DAILY_CAP } : null, started: st.started, equity, balance: rnd(bal, 2), unrealized: rnd(unrealT, 2), open_positions: open, trades, wins, winrate: trades ? rnd(wins / trades * 100, 1) : 0, runs: st.meta.ticks, population: Object.keys(st.genomes || {}).length, generation: 0, llm_injected: 0, accounts, positions, decisions: (st.decisions || []).slice(-120), learning: {} },
     ledger: ledger.slice(-300) };
 }
 
@@ -296,6 +308,13 @@ export class Bot {
         st.gpop = st.gpop.filter(g => g.id !== w.id); st.gpop.push(child); events.push("ولّد " + child.id + " (" + (child.changes || ["جديد عشوائي"]).join(",") + ") بدل " + w.id + " على " + tf);
         if (sh[w.id]) { sh[w.id].retired = true; sh[w.id].dirty = true; } }
     }
+    // plugin sweep: plugins that hit the runtime-error limit, or whose genomes (>=10 trades) are below the median fitness, are switched off (reversible: remove the name from st.plugin_off)
+    st.plugin_off = st.plugin_off || []; const offNow = [];
+    for (const n of PLUGIN_OFF) if (!st.plugin_off.includes(n)) offNow.push([n, "أخطاء تشغيل >= " + PLUGIN_MAX_ERR]);
+    const allF = st.gpop.map(g => { const sc = g.id === (st.follows || {})[g.tf] ? st.accounts[g.tf].closed : ((sh[g.id] || { acct: { closed: [] } }).acct.closed); return { g, n: sc.length, f: fitness(sc) }; });
+    const med = allF.map(x => x.f).sort((a, b) => a - b)[Math.floor(allF.length / 2)];
+    for (const n of Object.keys(PLUGINS)) { if (st.plugin_off.includes(n)) continue; const own = allF.filter(x => x.g.tools && x.g.tools[n] && x.n >= 10); if (own.length && own.every(x => x.f < med)) offNow.push([n, "أداء أقل من الوسيط (" + own.length + " جينوم >=10 صفقات)"]); }
+    for (const [n, why] of offNow) { st.plugin_off.push(n); PLUGIN_OFF.add(n); events.push("إيقاف أداة " + n + ": " + why); st.change_log.push({ ts: nowIso, type: "plugin_off", note: n + ": " + why }); }
     st.change_log.push({ ts: nowIso, type: "evolution", events }); st.change_log = st.change_log.slice(-100); st.promotions = st.promotions.slice(-50); out.evolved = events.length;
   }
   // ---- training (shadow) accounts: every non-champion genome trades its own paper account, kept apart from the real-trading state ----
@@ -339,26 +358,50 @@ export class Bot {
     if (Object.keys(ent).length) await this.s.storage.put(ent);
     const ids = Object.keys(sh); if (!old || old.length !== ids.length) await this.s.storage.put("shidx:" + market, ids);
   }
+  // LLM market assessor: every cycle the LLM sees one compact summary (prices, indicators per timeframe, volatility, headlines, own accounts/positions, market state) and decides per symbol block / lift / hold.
+  // No successful LLM answer = no new decision (existing blocks stay). A forced close needs risk "high" AND close=true. The fixed risk guard is a separate layer.
+  async assess(st, market, qs, now, nowIso, out, open) {
+    const nw = st.news; if (now - (nw.assess_at || 0) < ASSESS_EVERY_MS - 20000) return;
+    const hasBlocks = Object.values(nw.blocks).some(b => b.until > now); if (!open && !hasBlocks) { out.news.assess = "skip:market-closed"; return; }
+    const day = cairoDay(now); if (nw.ai_day !== day) { nw.ai_day = day; nw.ai_calls = 0; }
+    if (nw.ai_calls >= NEWS_AI_DAILY_CAP) { out.news.assess = "daily-cap"; return; }
+    nw.assess_at = now; nw.ai_calls++; st.dirty = true;
+    const syms = market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS; const KC = (this.kc && this.kc[market]) || {}; const blind = []; const lines = [];
+    const sh = s2 => s2.replace("USDT", "").replace("=X", "");
+    for (const sym of syms) { const q = qs[sym]; const parts = []; for (const tf of ["15m", "1h", "4h", "1d"]) { const e = KC[sym + tf]; const kl = e && e.kl; if (!kl || kl.length < 55) continue; const c = kl.map(k => k.c); const f = last(ema(c, 20)), sl = last(ema(c, 50)); const a = last(atr(kl.map(k => k.h), kl.map(k => k.l), c, 14)); const n = c.length; parts.push(tf + ":" + rnd((c[n - 1] / c[n - 2] - 1) * 100, 2) + "% " + (f > sl ? "up" : "down") + " atr" + rnd((a || 0) / c[n - 1] * 100, 2) + "%"); }
+      if (!q || q.stale) blind.push(sh(sym) + ":no-fresh-quote"); else if (!parts.length) blind.push(sh(sym) + ":no-candles-yet");
+      const poss = []; for (const [tf, acct] of Object.entries(st.accounts)) for (const pos of acct.positions) if (pos.symbol === sym && q) poss.push(tf + (pos.side === 1 ? " long " : " short ") + rnd(pos.side * (q.mid / pos.entry_mid - 1) * 100, 2) + "%");
+      lines.push(sh(sym) + " " + (q ? rnd(q.mid, q.mid < 10 ? 5 : 2) : "n/a") + (q && q.bid && q.ask ? " spread" + rnd((q.ask - q.bid) / q.mid * 10000, 1) + "bp" : "") + " | " + (parts.join(" | ") || "no candles") + (poss.length ? " | OPEN " + poss.join(", ") : "")); }
+    const accts = Object.entries(st.accounts).map(([tf, a]) => { const c = a.closed || []; const w = c.filter(t => t.pnl > 0).length; return tf + ": bal " + rnd(a.balance, 1) + " trades " + c.length + " wins " + w + " last5 " + c.slice(-5).map(t => t.pnl > 0 ? "W" : "L").join("") + (a.paused ? " PAUSED" : "") + (a.guard ? " GUARD:" + a.guard.reason : ""); });
+    const heads = (nw.recent || []).slice(-15).map((h, i) => (i + 1) + ". " + h.t);
+    const bl = Object.entries(nw.blocks).filter(([, b]) => b.until > now).map(([k, b]) => k + " blocked since " + b.ts + " (" + (b.src || "news") + "): " + (b.reason || "")).join("; ") || "none";
+    const prompt = "ASSESS. You are the risk assessor of a PAPER trading bot (market: " + market + "; now " + nowIso + " UTC; " + (open ? "market OPEN" : "market CLOSED") + "). Every 10 minutes you decide, per symbol, whether NEW entries should be blocked, lifted or left as is, using ALL the data below. Be conservative with blocks, but lift when the picture is calm or improved. The bot cannot see order books, funding, on-chain data, social media or an economic calendar, only what is below.\nSYMBOLS (price | last candle change, trend of EMA20 vs EMA50, ATR% per timeframe | our open positions):\n" + lines.join("\n") + "\nACCOUNTS:\n" + accts.join("\n") + "\nRECENT HEADLINES (last 3h, " + (NEWS_FEEDS[market] || []).length + " RSS feeds):\n" + (heads.join("\n") || "none") + "\nCURRENT BLOCKS: " + bl + "\nReply JSON only: {\"symbols\":[{\"s\":\"BTC\",\"action\":\"block|lift|hold\",\"risk\":\"high|medium|low\",\"close\":false,\"reason_ar\":\"short Arabic reason\"}],\"market\":{\"action\":\"block|lift|hold\",\"reason_ar\":\"\"},\"view_ar\":\"1-2 sentences Arabic overview\"}. List only symbols where action is block or lift. close=true ONLY for clear immediate high risk (hack, depeg, exchange failure, emergency policy shock) on a symbol with an open position; otherwise false.";
+    nw.stats = nw.stats || {}; const sd = nw.stats[day] = nw.stats[day] || {}; for (const dk of Object.keys(nw.stats)) if (dk < day && Object.keys(nw.stats).length > 3) delete nw.stats[dk]; const envx = Object.assign({}, this.env || {});
+    envx.__stat = (name, status, hd) => { const x = sd[name] = sd[name] || { ok: 0, err: 0, r429: 0 }; if (status >= 200 && status < 300) x.ok++; else { x.err++; if (status === 429) x.r429++; } if (hd) { const rl = {}; hd.forEach((v, k) => { if (/ratelimit/i.test(k)) rl[k.slice(0, 40)] = String(v).slice(0, 20); }); if (Object.keys(rl).length) x.rl = rl; } };
+    let r; try { r = await (this.llmFn || llmChat)(this.llmFn ? this.env : envx, prompt, 1800); } catch (e) { out.news.assess = "err:" + String(e).slice(0, 100); nw.assess_last = { ts: nowIso, ok: false, err: String(e).slice(0, 100), blind }; return; }
+    const d = parseAssess(r.text, market); nw.ai_last = { ts: nowIso, provider: r.provider }; out.news.assess = "ok:" + r.provider;
+    nw.assess_last = { ts: nowIso, ok: !!d, provider: r.provider, view: d ? d.view : "", blind, seen: syms.length - blind.length };
+    if (!d) { out.news.assess = "unparseable"; return; }
+    const act = [];
+    const items = d.symbols.map(x => ({ sym: x.sym, action: x.action, risk: x.risk, close: x.close, reason: x.reason })); if (d.market.action !== "hold") items.push({ sym: "ALL", action: d.market.action, risk: "medium", close: false, reason: d.market.reason });
+    for (const it of items) { const bk = nw.blocks[it.sym]; const active = bk && bk.until > now;
+      if (it.action === "block" && !active) { nw.blocks[it.sym] = { until: now + NEWS_BLOCK_MS, reason: it.reason, title: "تقييم LLM", ts: nowIso, src: "assess" }; let closedN = 0;
+        if (it.close && it.risk === "high" && it.sym !== "ALL" && open) for (const [tf, acct] of Object.entries(st.accounts)) for (const pos of [...acct.positions]) { if (pos.symbol !== it.sym) continue; const q = qs[it.sym]; if (!q || q.stale) continue; const rec = closePos(acct, pos, q, "llm-risk", nowIso); closedN++; st.decisions.push({ ts: nowIso, kind: "exit", market, tf, symbol: it.sym, side: rec.side, role: "champion", reason: "llm-risk", pnl: rec.pnl, why: "إغلاق بقرار تقييم LLM: " + it.reason }); }
+        st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "llm_block", note: it.sym + ": " + it.reason + " (أُغلقت " + closedN + ")" }]).slice(-100); act.push("block:" + it.sym); nw.log = (nw.log || []).concat([{ ts: nowIso, market, symbols: [it.sym], reason: it.reason, closed: closedN, src: "assess" }]).slice(-30); }
+      else if (it.action === "lift" && active) { delete nw.blocks[it.sym]; st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "llm_unblock", note: it.sym + ": " + it.reason }]).slice(-100); act.push("lift:" + it.sym); nw.log = (nw.log || []).concat([{ ts: nowIso, market, symbols: [it.sym], reason: it.reason, lifted: true, src: "assess" }]).slice(-30); } }
+    if (act.length) { out.news_assess = act; st.dirty = true; }
+  }
   async newsGuard(st, market, qs, now, nowIso, out, open) {
     st.news = st.news || { seen: {}, blocks: {}, log: [], ai_day: "", ai_calls: 0, last: 0 };
     const nw = st.news; for (const [k, b] of Object.entries(nw.blocks)) if (b.until < now - 3600000) delete nw.blocks[k];
     if (now - nw.last < NEWS_EVERY_MS) return; nw.last = now; st.dirty = true;
     const feeds = NEWS_FEEDS[market] || []; const fresh = [];
-    await Promise.all(feeds.map(async u => { try { const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 evo-cfbot" } }); nw.feeds = nw.feeds || {}; nw.feeds[u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 28)] = r.status; if (!r.ok) return; const its = parseRss(await r.text()); nw.feeds[u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 28)] += ":" + its.length; for (const it of its) { const id = hash32(it.title); if (nw.seen[id]) continue; nw.seen[id] = now; if (isFinite(it.ts) && now - it.ts > NEWS_MAX_AGE_MS) continue; fresh.push(it); } } catch (e) { out.news_feed_err = String(e).slice(0, 80); } }));
+    await Promise.all(feeds.map(async u => { try { const r = await fetch(u, { headers: { "user-agent": "Mozilla/5.0 evo-cfbot" } }); nw.feeds = nw.feeds || {}; nw.feeds[u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 28)] = r.status; if (!r.ok) return; const its = parseRss(await r.text()); nw.feeds[u.replace(/^https?:\/\/(www\.)?/, "").slice(0, 28)] += ":" + its.length; for (const it of its) { const id = hash32(it.title); if (nw.seen[id]) continue; nw.seen[id] = now; if (isFinite(it.ts) && now - it.ts > NEWS_MAX_AGE_MS) continue; fresh.push(it); nw.recent = (nw.recent || []).concat([{ t: it.title.slice(0, 140), ts: isFinite(it.ts) ? it.ts : now }]); } } catch (e) { out.news_feed_err = String(e).slice(0, 80); } }));
     for (const [k, t] of Object.entries(nw.seen)) if (now - t > 24 * 3600000) delete nw.seen[k];
+    nw.recent = (nw.recent || []).filter(x => now - x.ts < NEWS_MAX_AGE_MS).slice(-25);
     nw.fetched = fresh.length; const cand = fresh.filter(it => RISK_RE.test(it.title)).slice(0, 12); out.news = { fresh: fresh.length, cand: cand.length };
     const day = cairoDay(now); if (nw.ai_day !== day) { nw.ai_day = day; nw.ai_calls = 0; }
-    // lift check: new non-risk headlines about a blocked symbol; the LLM alone decides whether the block is lifted (no successful LLM answer = block stays)
-    const blockedNow = Object.entries(nw.blocks).filter(([, b]) => b.until > now).map(([k]) => k); const wholeBlocked = blockedNow.includes("ALL");
-    const candSet = new Set(cand); const review = blockedNow.length ? fresh.filter(it => !candSet.has(it) && (wholeBlocked || newsSymbols(market, it.title).some(x => blockedNow.includes(x)))).slice(0, 12) : [];
-    if (review.length && nw.ai_calls < NEWS_AI_DAILY_CAP) { nw.ai_calls++;
-      const bl = blockedNow.map(k => k + " (" + ((nw.blocks[k] || {}).title || "").slice(0, 100) + ")").join("; ");
-      const pr2 = "You are a risk filter for a paper trading bot. Market: " + market + ". Trading is currently blocked for these symbols because of earlier bad news: " + bl + ". Below are NEW headlines. For each blocked symbol (or ALL), say safe=true ONLY if the new headlines clearly show the risk has passed, been resolved, or turned positive for that symbol. If unclear, unrelated, or still negative, omit it. Reply with JSON only: {\"clear\":[{\"symbols\":[\"BTC\"],\"safe\":true,\"reason_ar\":\"short Arabic reason\"}]}.\n" + review.map((c, i) => (i + 1) + ". " + c.title).join("\n");
-      try { const r = await (this.llmFn || llmChat)(this.env, pr2, 500); out.news.lift_ai = "ok:" + r.provider; nw.ai_last = { ts: nowIso, provider: r.provider };
-        for (const c of parseAiClear(r.text, market)) { const lifted = c.symbols.filter(x => nw.blocks[x] && nw.blocks[x].until > now); if (!lifted.length) continue; for (const x of lifted) delete nw.blocks[x];
-          nw.log = (nw.log || []).concat([{ ts: nowIso, market, symbols: lifted, reason: c.reason, lifted: true }]).slice(-30);
-          st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "news_unblock", note: lifted.join(",") + ": " + c.reason }]).slice(-100); out.news_unblock = (out.news_unblock || []).concat(lifted); st.dirty = true; }
-      } catch (e) { out.news.lift_ai = "err:" + String(e).slice(0, 100); } }
+    if (!this.noAssess) { try { await this.assess(st, market, qs, now, nowIso, out, open); } catch (e) { out.news.assess = "err:" + String(e).slice(0, 100); } }
     if (!cand.length) return;
     if (nw.ai_calls >= NEWS_AI_DAILY_CAP) { out.news.ai = "daily-cap"; return; }
     nw.ai_calls++;
@@ -377,6 +420,7 @@ export class Bot {
     try {
       const now = Date.now(), nowIso = iso(now);
       const st = await this.load(market);
+      PLUGIN_OFF.clear(); for (const n of (st.plugin_off || [])) PLUGIN_OFF.add(n); out.plugins = Object.keys(PLUGINS).length;
       try { await this.genomes(st, market, now); } catch (e) { out.genome_err = String(e); }
       const fx = market === "forex"; const syms = fx ? FOREX_SYMBOLS : CRYPTO_SYMBOLS; const open = marketOpen(market, now); out.market_open = open;
       let qs;
@@ -458,6 +502,7 @@ export class Bot {
         this.evo = (st.change_log || []).slice(-30); this.llm = (st.meta || {}).llm_note || null; this.nextEvo = ((st.meta || {}).evo_at || 0) + EVOLVE_MS;
         this.champs = st.follows || {}; this.promos = st.promotions || []; await this.s.storage.put("shdash:" + market, this.buildShDash(sh, qs, now, nowIso, market)); await this.saveSh(sh, market); { const m2 = {}; for (const s2 of Object.values(sh)) if (s2.lc) m2[s2.id] = s2.lc; const str = JSON.stringify(m2); if (str !== lcStr0) await this.s.storage.put("shlc:" + market, m2); }
       } catch (e) { out.sh_err = String(e).slice(0, 160); }
+      { st.plugin_off = st.plugin_off || []; for (const n of PLUGIN_OFF) if (!st.plugin_off.includes(n)) { st.plugin_off.push(n); st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "plugin_off", note: n + ": أخطاء تشغيل >= " + PLUGIN_MAX_ERR }]).slice(-100); st.dirty = true; out.plugin_off = (out.plugin_off || []).concat([n]); } }
       st.decisions = st.decisions.slice(-200); if (first && open) st.meta.initialised = true;
       st.meta.ticks++; st.meta.last_run = nowIso;
       try { const d = buildDash(st, qs, now, nowIso, market); let hist = (await this.s.storage.get("hist:" + market)) || []; hist.push({ ts: nowIso, [market]: d.equity }); if (hist.length > 1440) hist = hist.slice(-1440); await this.s.storage.put("hist:" + market, hist); d.history = hist; await this.s.storage.put("dash:" + market, d); } catch (e) { out.dash_err = String(e); } out.ms = Date.now() - t0; out.tasks = tasks;
@@ -475,6 +520,7 @@ export class Bot {
     if (u.pathname === "/mark") { await this.s.storage.put("mark", { at: u.searchParams.get("at"), err: u.searchParams.get("err"), now: iso(Date.now()) }); return Response.json({}); }
     if (u.pathname === "/control") { const act = u.searchParams.get("action"), tf = u.searchParams.get("tf") || null; const sym = u.searchParams.get("symbol") || null; if (!["pause", "resume", "close"].includes(act) || !["crypto", "forex"].includes(market) || (act === "close" && (!tf || !sym || !/^[A-Za-z0-9=]{3,12}$/.test(sym)))) return Response.json({ error: "bad" }, { status: 400 });
       const q = (await this.s.storage.get("ctl:" + market)) || []; q.push({ action: act, tf, symbol: sym, at: iso(Date.now()) }); await this.s.storage.put("ctl:" + market, q.slice(-20)); return Response.json({ ok: true, queued: act, market, tf }); }
+    if (u.pathname === "/alerts") { const st = await this.load(market); return Response.json(buildAlerts(st, market, u.searchParams.get("since") || "")); }
     if (u.pathname === "/dash") return Response.json(await this.s.storage.get("dash:" + market) || { missing: true });
     if (u.pathname === "/shadow") return Response.json(await this.s.storage.get("shdash:" + market) || { missing: true });
     if (u.pathname === "/lastmark") return Response.json(await this.s.storage.get("mark") || {});
@@ -485,6 +531,14 @@ export class Bot {
   }
 }
 
+// ---------- alerts feed (read-only, no secrets: the same facts the public dashboard shows; for external notifiers) ----------
+const ALERT_KINDS = { guard: "risk_guard", news_guard: "news_block", llm_block: "llm_block", llm_unblock: "llm_unblock", plugin_off: "plugin_off", control: "control", llm_inject: "llm_inject" };
+function cairoStr(iso0) { const d = new Date(Date.parse(iso0) + 2 * 3600000); return d.toISOString().slice(0, 16).replace("T", " ") + " (القاهرة)"; }
+function buildAlerts(st, market, since) { const ev = []; const add = (ts, kind, severity, subject, reason) => { if (!ts || ts <= since) return; ev.push({ id: hash32(ts + kind + subject), ts, ts_cairo: cairoStr(ts), market, kind, severity, subject, reason: String(reason || "").slice(0, 300) }); };
+  for (const c of (st.change_log || [])) { if (ALERT_KINDS[c.type]) add(c.ts, ALERT_KINDS[c.type], c.type === "llm_unblock" || c.type === "llm_inject" ? "info" : "alert", String(c.note || "").split(":")[0].slice(0, 60), c.note);
+    else if (c.type === "evolution") for (const e of (c.events || [])) if (/ترقية/.test(e) || /إيقاف أداة/.test(e)) add(c.ts, /ترقية/.test(e) ? "promotion" : "plugin_off", "info", e.slice(0, 60), e); }
+  for (const d of (st.decisions || [])) if (d.kind === "exit" && d.role === "champion") { const forced = ["news-guard", "llm-risk", "manual-close"].includes(d.reason); add(d.ts, forced ? "forced_close" : "trade_close", forced ? "alert" : "info", market + " " + d.tf + " " + d.symbol, d.reason + " pnl " + d.pnl + (d.why ? " | " + d.why : "")); }
+  ev.sort((a, b) => a.ts < b.ts ? -1 : 1); const out = ev.slice(-100); return { market, now: iso(Date.now()), since, count: out.length, events: out, note: "paper only; times ISO UTC + Cairo; pass the last event ts (or now) as ?since=" }; }
 const CORS = { "access-control-allow-origin": "*", "cache-control": "no-store" };
 export default {
   async scheduled(event, env, ctx) { const stub = env.BOT.get(env.BOT.idFromName("main")); ctx.waitUntil((async () => { try { await stub.fetch("https://do/mark?at=" + Date.now()); await Promise.all([stub.fetch("https://do/tick?market=crypto"), stub.fetch("https://do/tick?market=forex")]); } catch (e) { await stub.fetch("https://do/mark?err=" + encodeURIComponent(String(e))); } })()); },
@@ -492,6 +546,7 @@ export default {
     const u = new URL(req.url); const stub = env.BOT.get(env.BOT.idFromName("main"));
     if (u.pathname === "/state") { const r = await stub.fetch("https://do/state?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { status: r.status, headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/shadow") { const r = await stub.fetch("https://do/shadow?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json", "cache-control": "no-store" } }); }
+    if (u.pathname === "/alerts") { const since = u.searchParams.get("since") || ""; const rs = await Promise.all(["crypto", "forex"].map(async m => (await stub.fetch("https://do/alerts?market=" + m + "&since=" + encodeURIComponent(since))).json())); const events = rs.flatMap(x => x.events).sort((a, b) => a.ts < b.ts ? -1 : 1); return new Response(JSON.stringify({ now: iso(Date.now()), since, count: events.length, events, note: rs[0].note }), { headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/dash") { const r = await stub.fetch("https://do/dash?market=" + (u.searchParams.get("market") || "crypto")); return new Response(r.body, { headers: { ...CORS, "content-type": "application/json" } }); }
     if (u.pathname === "/control" && req.method === "POST") { const k = req.headers.get("x-ctrl-key") || ""; const want = env.CTRL_KEY || ""; let diff = k.length === want.length && want.length > 20 ? 0 : 1; for (let i = 0; i < Math.max(k.length, want.length); i++) diff |= (k.charCodeAt(i) || 0) ^ (want.charCodeAt(i) || 0); if (diff) return new Response("forbidden", { status: 403 });
       const r = await stub.fetch("https://do/control?market=" + (u.searchParams.get("market") || "") + "&action=" + (u.searchParams.get("action") || "") + (u.searchParams.get("tf") ? "&tf=" + u.searchParams.get("tf") : "") + (u.searchParams.get("symbol") ? "&symbol=" + encodeURIComponent(u.searchParams.get("symbol")) : "")); return new Response(r.body, { status: r.status, headers: { "content-type": "application/json" } }); }

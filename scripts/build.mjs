@@ -19,5 +19,9 @@ if (!noPl) {
   plCode = "const PLUGINS = {" + pp.join(",\n") + "};";
 }
 if (!src.includes("const LIBS = {}; /*@@LIBS@@*/") || !src.includes("const PLUGINS = {}; /*@@PLUGINS@@*/")) throw new Error("markers missing");
+let cl = []; try { const { execSync } = await import("child_process"); cl = execSync("git log -400 --format=%h%x09%ad%x09%s --date=short", { cwd: root, maxBuffer: 1 << 24 }).toString().trim().split("\n").map(l => { const [h, d, ...r] = l.split("\t"); return { h, d, s: r.join(" ").slice(0, 160) }; }); } catch (e) { cl = []; }
+const syms = [...new Set([...src.matchAll(/^(?:export )?(?:async )?function ([A-Za-z0-9_]+)/gm), ...src.matchAll(/^const ([A-Za-z0-9_]+)/gm), ...src.matchAll(/^  (?:async )?([a-zA-Z0-9_]+)\(/gm)].map(m => m[1]))].filter(n => n.length > 3 && !["catch", "while", "switch"].includes(n)).join(",");
+for (const mk of ["const CHANGELOG = []; /*@@CHANGELOG@@*/", 'const CODE_INDEX = ""; /*@@CODEINDEX@@*/']) if (!src.includes(mk)) throw new Error("marker missing: " + mk);
+src = src.replace("const CHANGELOG = []; /*@@CHANGELOG@@*/", () => "const CHANGELOG = " + JSON.stringify(cl) + ";").replace('const CODE_INDEX = ""; /*@@CODEINDEX@@*/', () => "const CODE_INDEX = " + JSON.stringify(syms) + ";");
 src = src.replace("const LIBS = {}; /*@@LIBS@@*/", () => libsCode).replace("const PLUGINS = {}; /*@@PLUGINS@@*/", () => plCode);
 fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, src); console.log("built", out, src.length, "bytes");

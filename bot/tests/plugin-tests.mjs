@@ -1,0 +1,33 @@
+// plugin pipeline tests: build, static scan, behavior check, auto-disable, walk-forward edge test (positive and negative controls)
+import fs from "fs"; import path from "path"; import { execSync } from "child_process"; import assert from "assert";
+const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../.."); const tmp = fs.mkdtempSync("/tmp/pt-"); 
+fs.mkdirSync(tmp + "/bot/plugins", { recursive: true }); fs.mkdirSync(tmp + "/bot/vendor"); fs.cpSync(repo + "/scripts", tmp + "/scripts", { recursive: true }); fs.copyFileSync(repo + "/bot/worker.js", tmp + "/bot/worker.js");
+const W = (n, c) => fs.writeFileSync(`${tmp}/bot/plugins/${n}.js`, c); const run = (cmd) => { try { return { ok: true, out: execSync(cmd, { cwd: tmp, env: { ...process.env, EVO_ROOT: tmp }, stdio: "pipe" }).toString() }; } catch (e) { return { ok: false, out: String(e.stdout) + String(e.stderr) }; } };
+const sma = `export default { defaults: { smax_n: 20 }, bounds: { smax_n: [5, 60] }, vote(p, x, ind) { const n = p.smax_n | 0; const c = x.c; if (c.length < n + 2) return 0; const a = ind.sma(c, n); const v = a[a.length - 1]; if (v === null) return 0; return c[c.length - 1] > v ? 1 : -1; } };`;
+// 1 good plugin passes the gate and registers
+W("smax", sma); let r = run("node scripts/gate.mjs"); assert(r.ok, r.out); assert(/GATE OK plugins=1/.test(r.out));
+// 2 static scan rejects fetch / storage / eval / import / this / Date
+for (const [n, body] of [["badfetch", "fetch('x')"], ["badeval", "eval('1')"], ["badglobal", "globalThis.x=1"], ["baddate", "Date.now()"], ["badthis", "this.x"], ["badimport", "import('x')"]]) { W(n, `export default { defaults: { ${n}_a: 1 }, bounds: { ${n}_a: [1, 5] }, vote(p, x) { ${body}; return 1; } };`); r = run("node scripts/gate.mjs"); assert(!r.ok && r.out.includes(n + ": forbidden token"), n + " " + r.out); fs.unlinkSync(`${tmp}/bot/plugins/${n}.js`); }
+// 3 behavior: throwing, constant-zero, bad name/defaults/bounds, built-in collision are rejected
+W("thrower", "export default { defaults: { thrower_a: 1 }, bounds: { thrower_a: [1, 5] }, vote(p, x) { throw new Error('boom'); } };"); r = run("node scripts/gate.mjs"); assert(!r.ok && /thrower/.test(r.out)); fs.unlinkSync(tmp + "/bot/plugins/thrower.js");
+W("zero", "export default { defaults: { zero_a: 1 }, bounds: { zero_a: [1, 5] }, vote(p, x) { return 0; } };"); r = run("node scripts/gate.mjs"); assert(!r.ok && /never votes/.test(r.out)); fs.unlinkSync(tmp + "/bot/plugins/zero.js");
+W("rsi", sma); r = run("node scripts/gate.mjs"); assert(!r.ok && /collides|bad defaults|defaults must/.test(r.out)); fs.unlinkSync(tmp + "/bot/plugins/rsi.js");
+W("noprefix", "export default { defaults: { a: 1 }, bounds: { a: [1, 5] }, vote(p, x) { return 1; } };"); r = run("node scripts/gate.mjs"); assert(!r.ok && /name_-prefixed|bad bounds/.test(r.out)); fs.unlinkSync(tmp + "/bot/plugins/noprefix.js");
+// 4 unpinned / mismatched lib rejected at build
+fs.writeFileSync(tmp + "/bot/vendor/x.js", "module.exports={f:1};"); fs.writeFileSync(tmp + "/bot/plugins/libs.json", JSON.stringify([{ name: "x", version: "^1.0.0", file: "x.js", sha256: "00" }])); r = run("node scripts/build.mjs /tmp/pt-b.js"); assert(!r.ok);
+import crypto from "crypto"; const sha = crypto.createHash("sha256").update(fs.readFileSync(tmp + "/bot/vendor/x.js")).digest("hex"); fs.writeFileSync(tmp + "/bot/plugins/libs.json", JSON.stringify([{ name: "x", version: "1.0.0", file: "x.js", sha256: sha }])); r = run("node scripts/build.mjs /tmp/pt-b.js"); assert(r.ok, r.out); assert(fs.readFileSync("/tmp/pt-b.js", "utf8").includes('"x": (function(){')); fs.unlinkSync(tmp + "/bot/plugins/libs.json");
+// 5 runtime auto-disable after 5 errors (plugin that throws only on certain input)
+W("flaky", "export default { defaults: { flaky_a: 1 }, bounds: { flaky_a: [1, 5] }, vote(p, x) { if (x.c.length === 77) throw new Error('x'); return 1; } };"); run("node scripts/build.mjs /tmp/pt-f.js"); execSync(`sh scripts/mkmod.sh /tmp/pt-f.js /tmp/pt-f.mjs`, { cwd: tmp }); const M = await import("/tmp/pt-f.mjs?" + Date.now());
+const x77 = { c: new Array(77).fill(1), h: [], l: [], v: [] }, x5 = { c: new Array(5).fill(1), h: [], l: [], v: [] };
+for (let i = 0; i < 4; i++) assert.equal(M.pluginVote("flaky", {}, x77), 0); assert(!M.PLUGIN_OFF.has("flaky")); assert.equal(M.pluginVote("flaky", {}, x5), 1); M.pluginVote("flaky", {}, x77); assert(M.PLUGIN_OFF.has("flaky")); assert.equal(M.pluginVote("flaky", {}, x5), 0);
+// non-numeric vote counts as an error and is neutral
+W("nan", "export default { defaults: { nan_a: 1 }, bounds: { nan_a: [1, 5] }, vote(p, x) { return NaN; } };"); run("node scripts/build.mjs /tmp/pt-n.js"); execSync(`sh scripts/mkmod.sh /tmp/pt-n.js /tmp/pt-n.mjs`, { cwd: tmp }); const N = await import("/tmp/pt-n.mjs?" + Date.now()); assert.equal(N.pluginVote("nan", {}, x5), 0); assert.equal(N.PLUGIN_ERR.nan, 1);
+// 6 no plugins: identical TOOL_DEFAULTS to the built-ins only (evolution unchanged)
+fs.rmSync(tmp + "/bot/plugins", { recursive: true }); fs.mkdirSync(tmp + "/bot/plugins"); run("node scripts/build.mjs /tmp/pt-0.js"); execSync(`sh scripts/mkmod.sh /tmp/pt-0.js /tmp/pt-0.mjs`, { cwd: tmp }); const Z = await import("/tmp/pt-0.mjs?" + Date.now()); assert.deepEqual(Object.keys(Z.TOOL_DEFAULTS), ["ema_trend", "rsi", "macd", "bollinger", "stoch", "adx", "obv", "roc", "news"]);
+// 7 edge test: random walk rejected (negative control), trending synthetic data accepted (positive control)
+W("smax", sma); let s = 11; const rr = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; const mkData = (trend) => { const d = {}; for (const sym of ["AAA", "BBB", "CCC", "DDD"]) { let p = 100, drift = 0; const k = []; for (let i = 0; i < 1000; i++) { if (trend && i % 80 === 0) drift = (rr() < 0.5 ? -1 : 1) * 0.004; const o = p; p *= 1 + drift + (rr() - 0.5) * (trend ? 0.004 : 0.01); k.push({ t: i * 3600000, o, h: Math.max(o, p) * (1 + rr() * 0.001), l: Math.min(o, p) * (1 - rr() * 0.001), c: p, v: 100 }); } d[sym] = k; } return d; };
+fs.writeFileSync(tmp + "/rw.json", JSON.stringify(mkData(false))); fs.writeFileSync(tmp + "/tr.json", JSON.stringify(mkData(true)));
+r = run(`node scripts/edge.mjs smax --data ${tmp}/rw.json`); assert(!r.ok && /"pass":false/.test(r.out), "random walk must fail: " + r.out);
+r = run(`node scripts/edge.mjs smax --data ${tmp}/tr.json`); assert(!r.ok && /"pass":false/.test(r.out), "no margin over the best built-in must fail: " + r.out);
+process.env.EDGE_MARGIN = "-1"; r = run(`node scripts/edge.mjs smax --data ${tmp}/tr.json`); assert(r.ok && /"pass":true/.test(r.out), "trending must pass: " + r.out);
+console.log("PLUGIN TESTS OK"); fs.rmSync(tmp, { recursive: true });

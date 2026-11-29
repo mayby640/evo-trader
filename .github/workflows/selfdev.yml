@@ -1,0 +1,25 @@
+name: selfdev
+on:
+  schedule:
+    - cron: "30 7 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: evo-selfdev
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: propose, gate, merge only if everything passes
+        run: python3 scripts/selfdev.py

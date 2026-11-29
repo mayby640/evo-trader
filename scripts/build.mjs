@@ -1,7 +1,7 @@
 // Build the deployable Worker: bot/worker.js + bot/plugins/*.js (+ vendored libs listed in bot/plugins/libs.json).
 // usage: node scripts/build.mjs [out=/tmp/cfb/worker.js] [--no-plugins]
 import fs from "fs"; import path from "path"; import crypto from "crypto";
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const root = process.env.EVO_ROOT || path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 const out = process.argv[2] && !process.argv[2].startsWith("--") ? process.argv[2] : "/tmp/cfb/worker.js";
 const noPl = process.argv.includes("--no-plugins");
 let src = fs.readFileSync(path.join(root, "bot/worker.js"), "utf8");

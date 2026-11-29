@@ -14,4 +14,5 @@ mode="fail"; NOW=Date.parse("2026-11-30T07:01:00Z"); for(let i=0;i<6;i++){ await
 d=store.get("daily:crypto"); assert.equal(d.day,"2026-11-30"); assert.equal(d.llm_ok,false); assert(/آلية/.test(d.note));
 // public route
 const rr=await b.fetch(new Request("https://do/daily?market=crypto")); assert.equal((await rr.json()).day,"2026-11-30");
+assert.equal((await b.fetch(new Request("https://do/auditrun?market=crypto",{method:"POST"}))).status,403,"auditrun needs key"); const ar=await b.fetch(new Request("https://do/auditrun?market=crypto",{method:"POST",headers:{"x-ctrl-key":"k".repeat(32)}})); assert.equal(ar.status,200);
 console.log("DAILY TESTS OK"); globalThis.fetch=RF; Date.now=RD;

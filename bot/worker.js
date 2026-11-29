@@ -10,7 +10,8 @@ const CRYPTO_SYMBOLS = ["BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEU
 const TF_MS = {"5m":300000,"15m":900000,"1h":3600000,"4h":14400000,"1d":86400000};
 const FILTER_TF = {"5m":"15m","15m":"1h","1h":"4h","4h":"1d","1d":"self"};
 const TF_ORDER = ["1d","4h","1h","15m","5m"];
-const MAX_POSITIONS = 4, MIN_AGREE = 3, TASKS_PER_TICK = 8;
+const MAX_POSITIONS = 4, MIN_AGREE = 3, TASKS_PER_TICK = 40;
+const ENTRY_ORDER = ["5m","15m","1h","4h","1d"]; // smallest timeframe first: a bar-close burst never starves 5m
 const FEE = 0.001, SLIP_IN = 1.0, SLIP_OUT = 2.0;
 
 const rnd = (x, n) => { const k = 10 ** n; return Math.round(x * k) / k; };
@@ -567,7 +568,7 @@ export class Bot {
       if (fx) { const cq = st.meta.fxq_at && now - st.meta.fxq_at < 600000 && !open ? (await this.s.storage.get("fxq")) : null; if (cq) qs = cq; else { qs = await fxQuotes(syms, now); st.meta.fxq_at = now; await this.s.storage.put("fxq", qs); } }
       else qs = await quotes(syms);
       this.kc = this.kc || {}; const KC = this.kc[market] = this.kc[market] || {};
-      const kfn0 = fx ? fxKlines : klines; const kfn = async (sym, tf) => { const cur = Math.floor(now / TF_MS[tf]); const c = KC[sym + tf]; if (c && c.cur === cur) return c.kl; const kl = await kfn0(sym, tf); KC[sym + tf] = { cur, kl }; return kl; };
+      let kf = 0; const KB = 50 - (fx ? syms.length : 1) - 12; const kfn0 = fx ? fxKlines : klines; const kfn = async (sym, tf) => { const cur = Math.floor(now / TF_MS[tf]); const c = KC[sym + tf]; if (c && c.cur === cur) return c.kl; kf++; const kl = await kfn0(sym, tf); KC[sym + tf] = { cur, kl }; return kl; };
       // 1) per-minute watch of own open positions
       const closed = open ? watch(st, qs, now, nowIso) : []; out.closed = closed.map(c => c.tf + ":" + c.symbol + ":" + c.reason);
       for (const c of closed) { st.decisions.push({ ts: nowIso, kind: "exit", market, tf: c.tf, symbol: c.symbol, side: c.side, role: "champion", genome: (st.follows || {})[c.tf], reason: c.reason, pnl: c.pnl, fees: c.fees, qty_usd: c.qty_usd, entry: c.entry, exit: c.exit, why: "خروج بسبب " + c.reason + " — الصافي " + c.pnl + "$ (عمولة " + c.fees + "$)" }); }
@@ -585,15 +586,16 @@ export class Bot {
         if (ctl.length) await this.s.storage.delete("ctl:" + market);
         for (const tf of tfOrder) { const trip = guardEval(st.accounts[tf], now, nowIso); if (trip) { st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "guard", note: market + " " + tf + ": " + trip.reason + " (" + trip.detail + ")" }]).slice(-100); st.dirty = true; out.guard = (out.guard || []).concat([tf + ":" + trip.reason]); } }
       } catch (e) { out.guard_err = String(e).slice(0, 120); }
-      for (const tf of (open ? tfOrder : [])) {
+      for (const tf of (open ? ENTRY_ORDER.filter(t => st.accounts[t]) : [])) {
         const g = st.genomes && st.genomes[tf]; const acct = st.accounts[tf]; if (!g || !acct) continue;
         const cur = Math.floor(now / TF_MS[tf]) * TF_MS[tf]; const cands = [];
         for (const sym of syms) {
           const key = tf + ":" + sym; if (st.meta.last_candle[key] === cur) continue;
           if (first) { st.meta.last_candle[key] = cur; st.dirty = true; continue; } // start: do not mass-enter on old candles
           if (tasks >= TASKS_PER_TICK) break;
+          { const f0 = FILTER_TF[tf]; const miss = [sym + tf].concat(f0 === "self" ? [] : [sym + f0]).filter(k => { const t2 = k.slice(sym.length); return !cache[k] && !(KC[k] && KC[k].cur === Math.floor(now / TF_MS[t2])); }).length; if (kf + miss > KB) { out.starved = (out.starved || 0) + 1; continue; } } // out of subrequests: leave unmarked, next tick retries
           tasks++; st.meta.last_candle[key] = cur; st.dirty = true;
-          if (now - cur > Math.max(TF_MS[tf] * 0.6, 300000) && tf === "5m") continue; // too late for this 5m candle
+          if (now - cur > 240000 && tf === "5m") continue; // 5m: still read up to 4 min into the bar (was 3)
           let kl, fkl; const ftf = FILTER_TF[tf];
           try {
             kl = cache[sym + tf] || (cache[sym + tf] = await kfn(sym, tf));
@@ -633,7 +635,7 @@ export class Bot {
             if (sig >= 160) break;
             if (s.tf === "5m" && now - cur > Math.max(TF_MS[s.tf] * 0.6, 300000)) { s.lc[sym] = cur; continue; }
             const ftf = FILTER_TF[s.tf]; const need = [sym + s.tf].concat(ftf === "self" ? [] : [sym + ftf]).filter(k => !cache[k]);
-            if (fetches + need.length > 30) continue;
+            if (kf + need.length > KB || fetches + need.length > 30) continue;
             let kl, fkl; try { fetches += need.length; kl = cache[sym + s.tf] || (cache[sym + s.tf] = await kfn(sym, s.tf)); fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await kfn(sym, ftf))); } catch (e) { continue; }
             sig++; out.sh_sig = sig; s.lc[sym] = cur; if (kl.length < 60) continue;
             const a = s.acct; if (a.positions.some(p => p.symbol === sym) || a.positions.length >= MAX_POSITIONS) continue;
@@ -651,7 +653,7 @@ export class Bot {
       { st.plugin_off = st.plugin_off || []; for (const n of PLUGIN_OFF) if (!st.plugin_off.includes(n)) { st.plugin_off.push(n); st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "plugin_off", note: n + ": أخطاء تشغيل >= " + PLUGIN_MAX_ERR }]).slice(-100); st.dirty = true; out.plugin_off = (out.plugin_off || []).concat([n]); } }
       st.decisions = st.decisions.slice(-200); if (first && open) st.meta.initialised = true;
       st.meta.ticks++; st.meta.last_run = nowIso;
-      try { const d = buildDash(st, qs, now, nowIso, market); let hist = (await this.s.storage.get("hist:" + market)) || []; hist.push({ ts: nowIso, [market]: d.equity }); if (hist.length > 1440) hist = hist.slice(-1440); await this.s.storage.put("hist:" + market, hist); d.history = hist; await this.s.storage.put("dash:" + market, d); } catch (e) { out.dash_err = String(e); } out.ms = Date.now() - t0; out.tasks = tasks;
+      try { const d = buildDash(st, qs, now, nowIso, market); let hist = (await this.s.storage.get("hist:" + market)) || []; hist.push({ ts: nowIso, [market]: d.equity }); if (hist.length > 1440) hist = hist.slice(-1440); await this.s.storage.put("hist:" + market, hist); d.history = hist; await this.s.storage.put("dash:" + market, d); } catch (e) { out.dash_err = String(e); } out.ms = Date.now() - t0; out.tasks = tasks; out.kf = kf;
       // persist only on change (+ a heartbeat every 30 min) to stay far below write limits
       if (st.dirty || now - (st.meta.saved_at || 0) > 1800000) { delete st.dirty; st.meta.saved_at = now; await this.s.storage.put("st:" + market, st); }
       return out;

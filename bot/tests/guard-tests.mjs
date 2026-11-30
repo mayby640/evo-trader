@@ -30,3 +30,13 @@ r=await b.fetch(new Request("https://do/control?market=crypto&action=hack")); as
 st.accounts["1h"].balance=850; st.accounts["1h"].peak=1000; store.set("st:crypto",st); await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(st.accounts["1h"].guard.reason,"drawdown");
 const d=store.get("dash:crypto"); assert.equal(d.summary.accounts?.["1h"]?.guard?.reason ?? d.accounts?.["1h"]?.guard?.reason ?? "x","drawdown");
 console.log("GUARD INTEGRATION OK");
+{ // consec-loss trip must not re-trip on the same old losses after the cooldown
+  const mk2=(pn,when)=>({pnl:pn,pnl_pct:pn/10,closed:when}); const n0=Date.parse("2026-11-29T10:00:00Z"), i0=new Date(n0).toISOString();
+  const a2={balance:988,positions:[],closed:[mk2(-3,"2026-11-27T07:00:00Z"),mk2(-3,"2026-11-27T08:00:00Z"),mk2(-3,"2026-11-28T08:00:00Z"),mk2(-3,"2026-11-28T09:00:00Z")]};
+  const t2=guardEval(a2,n0,i0); assert.equal(t2.reason,"consec_losses");
+  assert.equal(guardEval(a2,n0+7*3600000,new Date(n0+7*3600000).toISOString()),null,"after the cooldown the same 4 losses do not trip again");
+  assert.equal(guardEval(a2,n0+7*3600000+1000,new Date(n0+7*3600000+1000).toISOString()),null,"and stays clear");
+  a2.closed.push(mk2(-3,"2026-11-29T18:00:00Z"),mk2(-3,"2026-11-29T18:30:00Z"),mk2(-3,"2026-11-29T19:00:00Z")); assert.equal(guardEval(a2,n0+9*3600000,new Date(n0+9*3600000).toISOString()),null,"3 new losses: not yet");
+  a2.closed.push(mk2(-3,"2026-11-29T19:30:00Z")); assert.equal(guardEval(a2,n0+9.6*3600000,new Date(n0+9.6*3600000).toISOString()).reason,"consec_losses","4 NEW losses trip again"); console.log("GUARD RETRIP OK"); }
+{ const mk3=(pn,w)=>({pnl:pn,pnl_pct:pn/10,closed:w}); const n0=Date.parse("2026-11-29T10:00:00Z"); const a3={balance:988,positions:[],closed:[mk3(-3,"2026-11-27T07:00:00Z"),mk3(-3,"2026-11-27T08:00:00Z"),mk3(-3,"2026-11-28T08:00:00Z"),mk3(-3,"2026-11-28T09:00:00Z")],guard:{reason:"consec_losses",ts:"x",until:n0-1000}};
+  assert.equal(guardEval(a3,n0,new Date(n0).toISOString()),null,"legacy expired trip (no consec_ack) does not re-trip"); console.log("GUARD LEGACY OK"); }

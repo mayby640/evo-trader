@@ -246,14 +246,14 @@ const GUARD = { daily_loss_pct: 3, consec_losses: 4, cooldown_h: 6, drawdown_pct
 function cairoDay(ms) { return new Date(ms + 2 * 3600000).toISOString().slice(0, 10); }
 function nextCairoMidnight(ms) { const d = Date.parse(cairoDay(ms) + "T00:00:00Z") + 86400000 - 2 * 3600000; return d; }
 function guardEval(acct, now, nowIso) { // returns a trip record the first time a rule fires, else null
-  if (acct.paused) return null; const g = acct.guard; if (g && (g.until === null || g.until > now)) return null; if (g) acct.guard = null;
+  if (acct.paused) return null; const g = acct.guard; if (g && (g.until === null || g.until > now)) return null; if (g) { if (g.reason === "consec_losses" && (acct.closed || []).length) acct.consec_ack = acct.closed[acct.closed.length - 1].closed; acct.guard = null; } // expired consec-loss cooldown: restart the streak count (also covers trips recorded before consec_ack existed)
   const closed = acct.closed || [], ack = acct.guard_ack || ""; const start = 1000;
   let peak = acct.peak || start; if (acct.balance > peak) peak = acct.balance; acct.peak = peak;
   if ((peak - acct.balance) / peak * 100 >= GUARD.drawdown_pct) return acct.guard = { reason: "drawdown", ts: nowIso, until: null, detail: "هبوط الرصيد " + rnd((peak - acct.balance) / peak * 100, 1) + "% عن القمة" };
   const today = cairoDay(now); const dayPnl = closed.filter(t => cairoDay(Date.parse(t.closed)) === today && (t.closed || "") > ack).reduce((x, t) => x + t.pnl, 0);
   if (dayPnl <= -GUARD.daily_loss_pct / 100 * (acct.balance - dayPnl)) return acct.guard = { reason: "daily_loss", ts: nowIso, until: nextCairoMidnight(now), detail: "خسارة اليوم " + rnd(dayPnl, 2) + "$" };
-  const lastN = closed.filter(t => (t.closed || "") > ack).slice(-GUARD.consec_losses);
-  if (lastN.length >= GUARD.consec_losses && lastN.every(t => t.pnl < 0)) return acct.guard = { reason: "consec_losses", ts: nowIso, until: now + GUARD.cooldown_h * 3600000, detail: GUARD.consec_losses + " خسائر متتالية" };
+  const cack = acct.consec_ack || ""; const lastN = closed.filter(t => (t.closed || "") > ack && (t.closed || "") > cack).slice(-GUARD.consec_losses); // consec_ack: after a trip + cooldown only trades closed AFTER the trip count (before: the same 4 old losses re-tripped the guard every 6h forever, since a blocked account can never produce the winning trade that would break the streak)
+  if (lastN.length >= GUARD.consec_losses && lastN.every(t => t.pnl < 0)) { acct.consec_ack = lastN[lastN.length - 1].closed; return acct.guard = { reason: "consec_losses", ts: nowIso, until: now + GUARD.cooldown_h * 3600000, detail: GUARD.consec_losses + " خسائر متتالية" }; }
   return null; }
 // ---------- costs (port of bot/costs.py, crypto) ----------
 function entryFill(side, q) { let { bid, ask, mid } = q; if (!bid || !ask || ask <= bid) { bid = mid * 0.9999; ask = mid * 1.0001; } return (side === 1 ? ask : bid) + side * mid * SLIP_IN / 10000; }

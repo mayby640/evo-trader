@@ -1,4 +1,4 @@
-import {Bot,rankCands,tagLegacy,ownTrades,holdH,holdCandles,ctrlOk,beatsRandom,MAX_REPLACE_PER_TF} from "./worker.mjs"; import assert from "assert";
+import {Bot,rankCands,tagLegacy,ownTrades,holdH,holdCandles,ctrlOk,beatsRandom,MAX_REPLACE_PER_TF,NEWS_BLOCK_MS} from "./worker.mjs"; import assert from "assert";
 const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v)); store.set("btgate",{at:Date.now(),gate:{genomes:{}}}); // offline: no live backtest-gate verdicts in tests
 const s={storage:{get:async k=>Array.isArray(k)?new Map(k.filter(x=>store.has(x)).map(x=>[x,clone(store.get(x))])):(store.has(k)?clone(store.get(k)):undefined),put:async(k,v)=>{ if(v===undefined&&typeof k==="object"){for(const [a,b] of Object.entries(k))store.set(a,clone(b));} else store.set(k,clone(v)); }}};
 const b=new Bot(s,{}); let r=await b.tick("crypto"); console.log("t0",JSON.stringify(r).slice(0,200));
@@ -150,3 +150,13 @@ console.log("HOLD+QUEUE OK");
   assert(j.genomes.every(x => x.id && x.tf && x.g && x.g.tools), "genomes endpoint: every entry carries its genome def");
   assert(j.genomes.some(x => x.retired), "genomes endpoint: retired shadows included"); }
 console.log("GENOMES ENDPOINT OK");
+// --- unblock control action + 7-day assess-block cap
+{ const stp2=()=>store.get("st:crypto");
+  assert.equal(NEWS_BLOCK_MS, 7*86400000, "assess blocks are hard-capped at 7 days (user rule 2026-12-01)");
+{ const x=stp2(); x.news={blocks:{"DOTUSDT":{until:Date.now()+86400000,ts:"t",src:"assess"},"ALL":{until:Date.now()+86400000,ts:"t",src:"assess"}}}; store.set("st:crypto",x);
+  store.set("ctl:crypto",[{action:"unblock",symbol:"DOTUSDT",at:new Date().toISOString()}]); await b.tick("crypto");
+  assert(!stp2().news.blocks.DOTUSDT&&stp2().news.blocks.ALL,"unblock removes one symbol, keeps ALL");
+  store.set("ctl:crypto",[{action:"unblock",symbol:"ALL",at:new Date().toISOString()}]); await b.tick("crypto");
+  assert.deepEqual(Object.keys(stp2().news.blocks),[],"unblock ALL clears every news block");
+  assert(stp2().change_log.some(c=>c.type==="control"&&/unblock/.test(c.note||"")),"unblock logged"); }
+console.log("UNBLOCK OK"); }

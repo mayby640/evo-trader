@@ -11,6 +11,7 @@ const TF_MS = {"5m":300000,"15m":900000,"1h":3600000,"4h":14400000,"1d":86400000
 const FILTER_TF = {"5m":"15m","15m":"1h","1h":"4h","4h":"1d","1d":"self"};
 const TF_ORDER = ["1d","4h","1h","15m","5m"];
 const MAX_POSITIONS = 4, MIN_AGREE = 3, TASKS_PER_TICK = 40;
+const SH_MAX_POSITIONS = 8, SH_CORR_CAP = { crypto: 3, forex: 2 }; // training accounts only: more concurrent slots than the champion's 4 so evidence accumulates faster, but capped per correlation group so positions are not copies of one signal; main accounts, guard and cost gate unchanged
 const ENTRY_ORDER = ["5m","15m","1h","4h","1d"]; // smallest timeframe first: a bar-close burst never starves 5m
 const FEE = 0.001, SLIP_IN = 1.0, SLIP_OUT = 2.0;
 
@@ -106,7 +107,7 @@ function corrGroup(market, sym, side) { if (market === "crypto") return "c:" + s
 function floorOk(fday) { return !(fday.cand >= FLOOR_MIN_CAND && fday.blk / fday.cand > FLOOR_MAX_BLOCK); }
 // one pure decision for a technical entry candidate: returns {ok, f (filter that blocked), mult, bypass}
 function entryFilters(o) { const { g, side, mood, evs, market, sym, now, atrFrac, fday, used, boost } = o; const na = newsAdj(g, side, mood, boost); if (o.costp > 0 && o.tgt < costMult(g.tf, o.cmult) * o.costp) return { ok: false, f: "cost", mult: 1, na, es: null, grp: corrGroup(market, sym, side) }; const es = eventState(evs, market, sym, now, side, atrFrac); const grp = corrGroup(market, sym, side);
-  let f = null; if (na.veto) f = "news"; else if (es && (es.st === "pre" || es.st === "pause" || es.st === "dir-wrong")) f = "event"; else if ((used[grp] || 0) >= CORR_CAP[market]) f = "corr";
+  let f = null; if (na.veto) f = "news"; else if (es && (es.st === "pre" || es.st === "pause" || es.st === "dir-wrong")) f = "event"; else if ((used[grp] || 0) >= (o.ccap || CORR_CAP[market])) f = "corr";
   const soft = floorOk(fday); if (f && !soft) return { ok: true, f: null, bypass: f, mult: na.mult * (f === "news" ? 0.5 : 1), na, es, grp };
   if (f) return { ok: false, f, mult: na.mult, na, es, grp }; return { ok: true, f: null, mult: na.mult * (es && es.st === "dir-ok" ? 1.2 : 1), na, es, grp }; }
 function ctxTags(c) { if (!c) return []; const t = []; const hasN = c.m !== null && c.m !== undefined && Math.abs(c.nr || 0) >= 0.15; t.push(!hasN ? "news:none" : (c.nr > 0 ? "news:agree" : "news:against")); if (hasN && c.ns) { t.push("src:" + c.ns.src); t.push("kind:" + c.ns.k); } t.push("event:" + (c.ev || "none")); t.push(c.lw !== null && c.lw !== undefined && Math.abs(c.lw) >= 0.15 ? (c.lw > 0 ? "leader:with" : "leader:against") : "leader:none"); t.push("tech:" + (c.agr >= 5 ? "5+" : c.agr)); return t; }
@@ -858,11 +859,11 @@ export class Bot {
             if (kf + need.length > KB || fetches + need.length > 30) continue;
             let kl, fkl; try { fetches += need.length; kl = cache[sym + s.tf] || (cache[sym + s.tf] = await kfn(sym, s.tf)); fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await kfn(sym, ftf))); } catch (e) { continue; }
             sig++; out.sh_sig = sig; s.lc[sym] = cur; if (kl.length < 60) continue;
-            const a = s.acct; if (a.positions.some(p => p.symbol === sym) || a.positions.length >= MAX_POSITIONS) continue;
+            const a = s.acct; if (a.positions.some(p => p.symbol === sym) || a.positions.length >= SH_MAX_POSITIONS) continue;
             const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood); if (side === null) continue;
             // same entry rules as the champion: manual/news blocks, news veto, event window, per-account correlation cap (no soft floor: training never bypasses)
             if (newsBlocked(st, sym, now)) continue; const q = qs[sym]; if (!q || q.stale) continue; const atr = curAtr(kl);
-            { const used2 = {}; for (const p of a.positions) { const gp = corrGroup(market, p.symbol, p.side); used2[gp] = (used2[gp] || 0) + 1; } const fr2 = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: atr / q.mid, fday: { cand: 0, blk: 0, by: {} }, used: used2, boost: tune.boost, tgt: g.target_atr * atr / q.mid, costp: roundTripCost(market, sym, side, q), cmult: tune.cmult }); if (!fr2.ok) continue; } const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
+            { const used2 = {}; for (const p of a.positions) { const gp = corrGroup(market, p.symbol, p.side); used2[gp] = (used2[gp] || 0) + 1; } const fr2 = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: atr / q.mid, fday: { cand: 0, blk: 0, by: {} }, used: used2, boost: tune.boost, tgt: g.target_atr * atr / q.mid, costp: roundTripCost(market, sym, side, q), cmult: tune.cmult, ccap: SH_CORR_CAP[market] }); if (!fr2.ok) continue; } const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
             const fill = entryFillM(market, sym, side, q);
             a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold_h: holdH(g), max_hold: holdCandles(holdH(g), s.tf), tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++; s.dirty = true;
           } }

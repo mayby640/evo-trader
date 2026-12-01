@@ -1,6 +1,15 @@
 import {Bot} from "./worker.mjs"; import assert from "assert";
 const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v));
 const s={storage:{get:async k=>Array.isArray(k)?new Map(k.filter(x=>store.has(x)).map(x=>[x,clone(store.get(x))])):(store.has(k)?clone(store.get(k)):undefined),put:async(k,v)=>{ if(v===undefined&&typeof k==="object"){for(const [a,b] of Object.entries(k))store.set(a,clone(b));} else store.set(k,clone(v)); }}};
+// training throughput: shadow accounts get up to SH_MAX_POSITIONS slots with a per-genome correlation cap; main defaults unchanged
+{ const { entryFilters } = await import("./worker.mjs");
+  const base = { g: { tf: "1h", tools: {} }, side: 1, mood: null, evs: [], market: "crypto", sym: "BTCUSDT", now: Date.now(), atrFrac: 0.01, fday: { cand: 0, blk: 0, by: {} }, used: {}, boost: 0, tgt: 0.02, costp: 0.001, cmult: 1 };
+  assert.equal(entryFilters(Object.assign({}, base, { used: { "c:1": 4 } })).f, "corr", "main default cap 4 blocks the 5th same-direction");
+  assert.equal(entryFilters(Object.assign({}, base, { used: { "c:1": 3 } })).ok, true, "main default cap 4 allows 3");
+  assert.equal(entryFilters(Object.assign({}, base, { used: { "c:1": 3 }, ccap: 3 })).f, "corr", "training cap 3 blocks the 4th same-direction copy");
+  assert.equal(entryFilters(Object.assign({}, base, { used: { "c:1": 2 }, ccap: 3 })).ok, true, "training cap 3 allows 2");
+  assert.equal(entryFilters(Object.assign({}, base, { used: { "c:1": 2, "c:-1": 2 }, ccap: 3 })).ok, true, "both directions count separately");
+  console.log("SHADOW CAPS OK"); }
 for (const market of ["crypto"]) {
 const b=new Bot(s,{});
 let r=await b.tick(market); console.log("init",JSON.stringify(r));

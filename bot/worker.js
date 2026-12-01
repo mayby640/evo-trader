@@ -15,7 +15,7 @@ const SH_MAX_POSITIONS = 8, SH_CORR_CAP = { crypto: 3, forex: 2 }; // training a
 const ENTRY_ORDER = ["5m","15m","1h","4h","1d"]; // smallest timeframe first: a bar-close burst never starves 5m
 const FEE = 0.001, SLIP_IN = 1.0, SLIP_OUT = 2.0;
 // exploration track (paper only, user rule 2026-12-01): a small pool of loose genomes trades fast bars at small notional so the system keeps producing real closed trades; every 6h the pool is scored, proven genomes graduate into the evolution training pool (fresh account: the usual 30-forward-trades rule and the gates decide any champion promotion), losers retire, the pool refills. Champions, fallback, guard and GO-LIVE metrics never see these trades.
-const XPL_POOL_N = 5, XPL_MIN_AGREE = 2, XPL_COST_MULT = 2.5, XPL_CORR_CAP = 2, XPL_MAX_POS = 4, XPL_PROMOTE_N = 10, XPL_CYCLE_MS = 6 * 3600000, XPL_TRIAL_MS = 2 * 86400000, XPL_BALANCE = 1000, XPL_FETCH_CAP = 10;
+const XPL_POOL_N = 5, XPL_MIN_AGREE = 2, XPL_COST_MULT = 2.5, XPL_COST_MULT_CRYPTO = 1.5, /* crypto pays 0.1% taker per side: on sub-hourly bars no target clears a 2.5x cost floor, so the crypto explorer trades 1h bars with a 1.5x floor (forex has no fee: 15m and 2.5x stay) */ XPL_CORR_CAP = 2, XPL_MAX_POS = 4, XPL_PROMOTE_N = 10, XPL_CYCLE_MS = 6 * 3600000, XPL_TRIAL_MS = 2 * 86400000, XPL_BALANCE = 1000, XPL_FETCH_CAP = 10;
 // standing self-study (user grant 2026-12-01 14:37: the bot studies free sources and keeps improving its own paper results): every 6h one topic from the curriculum is fetched (Wikipedia, free, no key) and the LLM extracts testable hypotheses that enter the EXPLORATION pool only - never champion rules, risk limits, or GO-LIVE metrics.
 const STUDY_EVERY_MS = 6 * 3600000;
 const STUDY_TOPICS = [
@@ -461,7 +461,7 @@ export class Bot {
   }
   // ---- exploration track: loose-genome paper pool (see XPL_* constants). Entries use a lowered agreement bar (2 tools), a looser cost floor (2.5x round-trip) and skip the news-mood veto; hard news blocks and event pre/pause windows still apply. Trades live only in st.xpl, never in champion accounts, shadows, guard or GO-LIVE metrics.
   async xplStep(st, sh, market, qs, now, nowIso, cache, kfn, canFetch, syms, evs, open, fx, out) {
-    const tf = fx ? "15m" : "5m";
+    const tf = fx ? "15m" : "1h"; const xcm = fx ? XPL_COST_MULT : XPL_COST_MULT_CRYPTO;
     if (!st.xpl || st.xpl.tf !== tf) st.xpl = { tf, pool: [], accts: {}, lc: {}, log: [], last_cycle: 0, opened: 0, closed: 0 };
     const x = st.xpl; const r = mkRng("xpl" + market + Math.floor(now / 3600000));
     while (x.pool.length < XPL_POOL_N) { const id = "xg-" + Math.floor(now / 1000).toString(36) + "-" + x.pool.length + Math.floor(r() * 100); const g = xplGenome(r, tf, id); g.born = now; x.pool.push(g); x.accts[id] = { balance: XPL_BALANCE, positions: [], closed: [] }; st.dirty = true; }
@@ -479,7 +479,7 @@ export class Bot {
           if (kl.length < 60) continue;
           const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood, XPL_MIN_AGREE); if (side === null) continue;
           const q = qs[sym]; if (!q || q.stale) continue; const atr = curAtr(kl);
-          if (g.target_atr * atr / q.mid < XPL_COST_MULT * roundTripCost(market, sym, side, q)) continue; // loose cost floor: 2.5x (champions demand 4x, 8x on fast bars)
+          if (g.target_atr * atr / q.mid < xcm * roundTripCost(market, sym, side, q)) continue; // loose cost floor: 2.5x forex / 1.5x crypto (champions demand 4x, 8x on fast bars)
           const es = eventState(evs, market, sym, now, side, atr / q.mid); if (es && (es.st === "pre" || es.st === "pause")) continue; // hard safety windows still apply
           const grp = corrGroup(market, sym, side); let usedN = 0; for (const p of a.positions) if (corrGroup(market, p.symbol, p.side) === grp) usedN++; if (usedN >= XPL_CORR_CAP) continue;
           const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;

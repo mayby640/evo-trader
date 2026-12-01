@@ -1,6 +1,6 @@
 // pagination, gate statistics (Benjamini-Hochberg), scoreboard counters, p-value resolution. Offline.
 import { execSync } from "child_process"; import path from "path";
-import { getKlines } from "../../scripts/klines.mjs"; import { gateVerdicts, updateBoard, READY_TRADES } from "../../scripts/gatelib.mjs"; import { makeEngine } from "../../scripts/backtestlib.mjs";
+import { getKlines } from "../../scripts/klines.mjs"; import { gateVerdicts, applyWindows, updateBoard, READY_TRADES } from "../../scripts/gatelib.mjs"; import { makeEngine } from "../../scripts/backtestlib.mjs";
 let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log("FAIL " + m); } else console.log("ok " + m); };
 // --- pagination: 2500 candles served 1000 at a time, newest first, the open candle must be dropped
 const ms = 3600000, now = Math.floor(1.8e12 / ms) * ms + 1234, N = 2500, top = Math.floor(now / ms) * ms; let calls = 0, bad = 0;
@@ -37,4 +37,12 @@ const r0 = e.evaluate(g, tf, { randomRuns: 8 }); const nv = r0.variants.no_cost_
 ok(nv.strategy.n > 0 && pvs.length === 3, "synthetic signal trades (n=" + nv.strategy.n + ") and every baseline has a p-value"); ok(pvs.every(x => x >= 1 / 9 - 1e-9), "p-value uses (count+1)/(runs+1): never 0 " + JSON.stringify(pvs));
 const r2 = e.evaluate(g, tf, { randomRuns: 8, baselines: false }); ok(Object.keys(r2.variants.no_cost_gate.baselines).length === 0 && r2.variants.no_cost_gate.strategy.n === nv.strategy.n, "baselines:false skips every baseline run, strategy stats unchanged");
 const r3 = e.evaluate(g, tf, { randomRuns: 8, skipWeak: true }).variants.no_cost_gate; ok(nv.strategy.n < 30 || nv.strategy.mean <= 0 ? Object.keys(r3.baselines).length === 0 : Object.keys(r3.baselines).length === 3, "skipWeak skips baselines only for genomes that cannot pass (n=" + nv.strategy.n + ", mean=" + nv.strategy.mean + ")");
+// multi-window holdout combiner (user 2026-12-02): any sampled window (n>=30) with net mean<=0 fails the genome
+ok(applyWindows("pass",[{n:40,mean:0.3},{n:35,mean:0.2},{n:50,mean:0.1}])==="pass","all-positive windows keep pass");
+ok(applyWindows("pass",[{n:40,mean:0.3},{n:35,mean:-0.05},{n:50,mean:0.1}])==="fail","one negative sampled window fails a pass");
+ok(applyWindows("weak",[{n:40,mean:0.3},{n:35,mean:-0.05}])==="fail","weak with a negative window also fails");
+ok(applyWindows("weak",[{n:40,mean:0.3},{n:12,mean:-5}])==="weak","undersampled negative window does not fail");
+ok(applyWindows("fail",[{n:40,mean:0.3}])==="fail","fail passes through");
+ok(applyWindows("unknown",[{n:40,mean:-0.3}])==="unknown","unknown passes through");
 try { execSync(`rm -f ${B} ${MM}`); } catch {} process.exit(fail ? 1 : 0);
+

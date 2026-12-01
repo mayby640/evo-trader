@@ -268,6 +268,15 @@ assert.equal(parseReview('{"lessons_ar":["a","b","c","d","e","f","g"],"hypothese
   b.llmFn=async(e,p)=>{ calls++; return {text:'{"lessons_ar":["درس بعد الإصلاح وإعادة المحاولة"],"sample_note_ar":"ملاحظة","hypotheses":[]}',provider:"mock"}; };
   const stM=store.get("st:crypto"); stM.meta.review_at=Date.now()-3600000; stM.meta.review={at:new Date().toISOString(),n:60,lessons:0,injected:[]}; stM.lessons=[]; const c2=calls;
   await b.reviewStep(stM,{},"crypto",Date.now(),new Date().toISOString(),false,{}); assert.equal(calls,c2+1,"pre-fix failed record retries immediately"); assert(stM.lessons.length===1&&stM.meta.review.ok===true,"retry produced and stored lessons");
+  // rejects log + drift cap at injection (user 2026-12-02 01:18: benchmark proposals approved)
+  const stR2=store.get("st:crypto"); stR2.meta.review_at=0;
+  stR2.rejects=[{tf:"1h",tools:"adx+ema_trend",reason:"x",ts:"t"},{tf:"1h",tools:"adx+ema_trend",reason:"y",ts:"t"}];
+  stR2.xpl.archive=[{genome:"xg-cited",symbol:"ETHUSDT",side:1,entry:1,entry_mid:1,exit:1,exit_mid:1,qty_usd:1,pnl:0.1,pnl_pct:0.1,opened:new Date(Date.now()-7200000).toISOString(),closed:new Date().toISOString(),reason:"target",tools:["stoch","obv"]}];
+  b.llmFn=async(e,p)=>{ calls++; return {text:'{"lessons_ar":["درس يشير إلى XPL:xg-cited كسبب للنتيجة"],"sample_note_ar":"ن","hypotheses":[{"tools":{"adx":{"period":14},"ema_trend":{"fast":20}},"entry_min":1.1},{"tools":{"macd":{"fast":12},"rsi":{"period":14}},"entry_min":1.1},{"tools":{"stoch":{"k":14},"obv":{}},"entry_min":1.1}]}',provider:"mock"}; };
+  await b.reviewStep(stR2,{},"crypto",Date.now(),new Date().toISOString(),false,{});
+  assert(stR2.change_log.some(c=>c.type==="reject_skip"),"twice-rejected tool combo skipped at injection");
+  assert(stR2.change_log.some(c=>c.type==="drift_skip"),"hypothesis drifting from cited tools skipped");
+  assert.equal(stR2.xpl.pool.filter(g=>String(g.id).startsWith("xr-")).length,2,"only the cited-tools hypothesis injected");
   b.noDaily=nd0; b.llmFn=lf0; }
 // explorer archive: a retired scout's closed trades survive its account
 { const mk=(i)=>({genome:"xg-t1",symbol:"BTCUSDT",side:1,entry:60000,entry_mid:60000,exit:59400,exit_mid:59400,qty_usd:30,pnl:-0.3,pnl_pct:-1,opened:new Date(Date.now()-(i+2)*3600000).toISOString(),closed:new Date(Date.now()-(i+1)*3600000).toISOString(),reason:"stop",tools:["rsi"]});
@@ -275,5 +284,6 @@ assert.equal(parseReview('{"lessons_ar":["a","b","c","d","e","f","g"],"hypothese
   const st2={meta:{ticks:0},accounts:{},news:{blocks:{}},decisions:[],change_log:[],xpl:{tf:"1h",pool:[g],accts:{"xg-t1":{balance:900,positions:[],closed:Array.from({length:12},(_,i)=>mk(i))}},lc:{},log:[],last_cycle:0,opened:12,closed:12}};
   await b.xplStep(st2,null,"crypto",{},Date.now(),new Date().toISOString(),{},async()=>{throw new Error("no-fetch")},()=>false,[],[],false,false,{});
   assert.equal((st2.xpl.archive||[]).length,12,"retired scout's trades archived"); assert.equal(st2.xpl.archive[0].genome,"xg-t1","archive carries the genome id");
-  assert(!st2.xpl.accts["xg-t1"],"account removed after archiving"); assert(st2.xpl.pool.length>=5,"pool refilled"); }
+  assert(!st2.xpl.accts["xg-t1"],"account removed after archiving"); assert(st2.xpl.pool.length>=5,"pool refilled");
+  assert.equal((st2.rejects||[]).length,1,"explorer retire logged to rejects"); assert(st2.rejects[0].reason.includes("استكشاف"),"reject reason recorded"); }
 console.log("REVIEW OK");

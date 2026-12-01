@@ -141,3 +141,8 @@ console.log("HOLD+QUEUE OK");
   assert(shp[rid].acct.closed.length===1,"re-run does not wipe fresh forward trades (restored_at guard)");
   const yg=stp().gpop.find(g=>g.id===rid); assert(yg&&yg.holdout_contaminated===true,"stamp visible on the gpop genome");
   console.log("RESTORE OK", JSON.stringify(y.meta.restore)); }
+{ const resp = await b.fetch(new Request("https://do/genomes?market=crypto")); const j = await resp.json();
+  assert(j.market === "crypto" && Array.isArray(j.genomes) && j.genomes.length >= 50, "genomes endpoint: full defs");
+  assert(j.genomes.every(x => x.id && x.tf && x.g && x.g.tools), "genomes endpoint: every entry carries its genome def");
+  assert(j.genomes.some(x => x.retired), "genomes endpoint: retired shadows included"); }
+console.log("GENOMES ENDPOINT OK");

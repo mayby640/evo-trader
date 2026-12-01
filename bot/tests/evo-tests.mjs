@@ -138,8 +138,12 @@ console.log("HOLD+QUEUE OK");
   assert(shp[rid].acct.closed.length===0,"live paper record restarts at the restore date (fresh forward trades only)");
   shp[rid].acct.closed.push({pnl:1,pnl_pct:1,closed:"2026-12-01T08:00:00Z"}); shp[rid].dirty=true;
   store.set("ctl:crypto",[{action:"restore",at:new Date().toISOString()}]); await b.tick("crypto");
-  assert(shp[rid].acct.closed.length===1,"re-run does not wipe fresh forward trades (restored_at guard)");
+  assert(shp[rid].acct.closed.length===1,"re-run does not wipe fresh forward trades (acct_rst guard)");
   const yg=stp().gpop.find(g=>g.id===rid); assert(yg&&yg.holdout_contaminated===true,"stamp visible on the gpop genome");
+  { const stz=stp(); const gz=stz.gpop.find(g=>g.id===rid); delete gz.restored_at; delete gz.holdout_contaminated; delete shp[rid].g.restored_at; delete shp[rid].g.holdout_contaminated; store.set("st:crypto",stz); // post-reload split: gpop copy and shadow g are different objects (the live 11 were restored by the pre-stamp build)
+    store.set("ctl:crypto",[{action:"restore",at:new Date().toISOString()}]); await b.tick("crypto");
+    assert(stp().gpop.find(g=>g.id===rid).holdout_contaminated===true,"stamp lands on the gpop copy even when the objects are split");
+    assert(shp[rid].acct.closed.length===1,"split re-run still does not wipe fresh forward trades"); }
   console.log("RESTORE OK", JSON.stringify(y.meta.restore)); }
 { const resp = await b.fetch(new Request("https://do/genomes?market=crypto")); const j = await resp.json();
   assert(j.market === "crypto" && Array.isArray(j.genomes) && j.genomes.length >= 50, "genomes endpoint: full defs");

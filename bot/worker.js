@@ -527,6 +527,7 @@ export class Bot {
   async tgApprove(tg, code) { const pd = tg.pending;
     if (!pd || Date.now() - pd.ts > 2 * 3600000) { tg.pending = null; await this.s.storage.put("tg", tg); return "مفيش خطة معلقة (أو عدّت ساعتين). اطلب التغيير وهرد بخطة ورقمها."; }
     if (code && code !== pidOf(pd.id)) return "الرقم غلط. الخطة المعلقة رقمها " + pidOf(pd.id) + ". اكتب: نفذ";
+    if (!code && Date.now() - pd.ts > 10 * 60000) return "الخطة عدّت 10 دقايق. للأمان اكتب رقمها: نفذ " + pidOf(pd.id);
     tg.pending = null; await this.s.storage.put("tg", tg);
     if (pd.kind === "setting") { const cfg = (await this.s.storage.get("cfg")) || {}; const old = cfg[pd.key]; cfg[pd.key] = pd.value; await this.s.storage.put("cfg", cfg); this.cfg = cfg;
       for (const mk of ["crypto", "forex"]) { const st = await this.load(mk); st.change_log = (st.change_log || []).concat([{ ts: iso(Date.now()), type: "setting", note: pd.key + ": " + (old === undefined ? "افتراضي" : old) + " -> " + pd.value + " (بأمر المالك من تليجرام)" }]).slice(-100); await this.s.storage.put("st:" + mk, st); }

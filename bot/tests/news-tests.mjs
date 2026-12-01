@@ -142,6 +142,8 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   assert(store2.get("tg").pending, "change request must store a plan"); assert(sent[0].body.text.includes("نفذ"));
   { const tg0=store2.get("tg"); tg0.pending.ts=Date.now()-1.5*3600000; store2.set("tg",tg0); }
   sent.length=0; await hook("نفذ 0000"); assert(store2.get("tg").pending, "رقم غلط لا ينفذ"); assert(!store2.get("squeue").some(q=>q.status==="approved"));
+  sent.length=0; await hook("نفذ"); assert(store2.get("tg").pending && !store2.get("squeue").some(q=>q.status==="approved"), "plan older than 10 min: bare نفذ needs the number"); assert(sent.some(x=>String(x.body.text).includes("10 دقايق")), "asks for the plan number");
+  { const tg0=store2.get("tg"); tg0.pending.ts=Date.now()-5*60000; store2.set("tg",tg0); }
   await hookRaw({update_id:5,message:{chat:{id:777,type:"group"},text:"نفذ "+pid()}}); assert(store2.get("tg").pending, "group chat ignored"); await hookRaw({update_id:9,message:{chat:{id:777,type:"private"},text:"مرحبا"}}); const nsent=sent.length; await hookRaw({update_id:9,message:{chat:{id:777,type:"private"},text:"مرحبا"}}); assert.equal(sent.length,nsent,"update_id dedupe");
   sent.length=0; await hook("نفذ"); assert(store2.get("squeue").some(q=>q.status==="approved"), "bare نفذ approves latest pending"); const n1=store2.get("squeue").length; await hook("نفذ"); await hook("نفذ 1234"); assert.equal(store2.get("squeue").length,n1,"extra نفذ does not re-execute");
   { const tg0=store2.get("tg"); tg0.pending=null; store2.set("tg",tg0); } const nq=store2.get("squeue").length;

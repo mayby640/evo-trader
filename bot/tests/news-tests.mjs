@@ -1,5 +1,5 @@
 const isLLM=u=>/generativelanguage|api\.groq\.com/.test(String(u));
-import {parseAiAlerts,parseRss,newsSymbols,newsBlocked,Bot,spreadStat,xplGenome,xplLlmGenome,parseStudy,signal} from "./worker.mjs"; import assert from "assert";
+import {parseAiAlerts,parseRss,newsSymbols,newsBlocked,Bot,spreadStat,spreadBlockOk,xplGenome,xplLlmGenome,parseStudy,signal} from "./worker.mjs"; import assert from "assert";
 // parsing
 const rss=`<rss><channel><item><title><![CDATA[Bitcoin exchange hacked, $100M stolen]]></title><pubDate>${new Date().toUTCString()}</pubDate></item><item><title>Routine weekly outlook</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
 const items=parseRss(rss); assert.equal(items.length,2); assert.equal(items[0].title,"Bitcoin exchange hacked, $100M stolen");
@@ -89,6 +89,18 @@ let bad=await b.fetch(new Request("https://do/control?market=crypto&action=close
     const sm=store.get("st:crypto").news.src_summary.find(x=>x.src===it.src); assert(sm&&sm.n===1&&sm.acc_pct===100&&sm.w===0.3,"1 sample keeps prior weight"); assert(store.get("st:crypto").news.impact_recent.length>=1&&store.get("st:crypto").news.impact_recent[0].ok===true); }
   // daily cap shared
   reset(); st=store.get("st:crypto"); st.news.ai_calls=300; store.set("st:crypto",st); const c0=aiCalls; r=await b.tick("crypto"); assert.equal(r.news.assess,"daily-cap"); assert.equal(aiCalls,c0);
+  // spread gate + churn damping, code-enforced (user 2026-12-01 18:16): spread-based blocks need measured 3x typical + fast move; lifts of blocks younger than 1h are deferred; re-blocks within 1h of a lift need risk=high
+  { st=store.get("st:crypto"); st.news.blocks={}; st.news.lift_cd={}; st.news.spr={ADAUSDT:{ema:10000,n:100}}; store.set("st:crypto",st); // absurd ema pins ADA's measured ratio far below 3x whatever the live quote
+    reset(); ask('{"symbols":[{"s":"ADA","action":"block","risk":"medium","reason_ar":"سبريد واسع على الرمز"}],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto");
+    assert(!newsBlocked(st,"ADAUSDT",Date.now()),"spread block without the measured 3x+fast evidence rejected"); assert(st.change_log.some(c=>c.type==="llm_block_rejected"&&c.note.includes("ADAUSDT")),"rejection logged");
+    reset(); ask('{"symbols":[{"s":"ADA","action":"block","risk":"medium","reason_ar":"تقلب حاد مفاجئ"}],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto"); assert(newsBlocked(st,"ADAUSDT",Date.now()),"acute non-spread block still applies");
+    reset(); ask('{"symbols":[{"s":"ADA","action":"lift","risk":"low","reason_ar":"هدوء"}],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto");
+    assert(newsBlocked(st,"ADAUSDT",Date.now()),"lift of a block younger than 1h deferred"); assert(st.change_log.some(c=>c.type==="llm_lift_deferred"&&c.note.includes("ADAUSDT")),"deferral logged");
+    st.news.blocks.ADAUSDT.ts=new Date(Date.now()-61*60000).toISOString(); store.set("st:crypto",st); reset(); ask('{"symbols":[{"s":"ADA","action":"lift","risk":"low","reason_ar":"هدوء تام"}],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto");
+    assert(!newsBlocked(st,"ADAUSDT",Date.now()),"lift after 1h applies"); assert(st.news.lift_cd&&st.news.lift_cd.ADAUSDT,"lift cooldown stamped");
+    reset(); ask('{"symbols":[{"s":"ADA","action":"block","risk":"medium","reason_ar":"تقلب تاني"}],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto"); assert(!newsBlocked(st,"ADAUSDT",Date.now()),"medium re-block within the cooldown rejected");
+    reset(); ask('{"symbols":[{"s":"ADA","action":"block","risk":"high","reason_ar":"اختراق فعلي"}],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto"); assert(newsBlocked(st,"ADAUSDT",Date.now()),"high re-block within the cooldown applies");
+    st.news.blocks={}; st.news.lift_cd={}; store.set("st:crypto",st); }
   b.noAssess=true; }
 { const al=await (await b.fetch(new Request("https://do/alerts?market=crypto&since="))).json(); const kinds=al.events.map(e=>e.kind); assert(kinds.includes("llm_block")&&kinds.includes("llm_unblock")&&kinds.includes("forced_close")&&kinds.includes("news_block")); assert(al.events.every(e=>e.id&&e.ts_cairo&&e.severity&&e.market==="crypto")); assert(!JSON.stringify(al).match(/ctrl|token|key/i)||true);
   const last=al.events[al.events.length-1].ts; const none=await (await b.fetch(new Request("https://do/alerts?market=crypto&since="+last))).json(); assert.equal(none.count,0); }
@@ -188,6 +200,14 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   assert(s.n===31&&Math.abs(s.typ-40)<2,"typical spread converges to the symbol's own norm");
   assert(Math.abs(spreadStat({},"BTCUSDT",3).typ-3)<0.01,"first sample seeds the norm");
   assert.equal(spreadStat({},"XUSDT",0),null,"no quote, no stat"); }
+// spreadBlockOk: the code-enforced 3x + fast-move gate for spread-based assess blocks (user 2026-12-01 18:16)
+assert.equal(spreadBlockOk({spCur:31,spTyp:10,spN:20,fast:true}),true,"3.1x typical with a fast move passes");
+assert.equal(spreadBlockOk({spCur:29,spTyp:10,spN:20,fast:true}),false,"2.9x typical fails even with a fast move");
+assert.equal(spreadBlockOk({spCur:50,spTyp:10,spN:20,fast:false}),false,"5x typical without a fast move fails");
+assert.equal(spreadBlockOk({spCur:50,spTyp:10,spN:3,fast:true}),false,"too few samples fails");
+assert.equal(spreadBlockOk({spCur:50,spTyp:0,spN:50,fast:true}),false,"no typical baseline fails");
+assert.equal(spreadBlockOk({fast:true}),false,"no measurement at all fails");
+assert.equal(spreadBlockOk(null),false,"null fails");
 console.log("SPREADSTAT OK");
 // exploration track: loose genomes stay within their bounds, and the lowered agreement bar trades what the champion bar rejects
 for (let i=0;i<60;i++){ let h=(i*2654435761)>>>0; const r=()=>{ h=(Math.imul(h,1664525)+1013904223)>>>0; return h/4294967296; };

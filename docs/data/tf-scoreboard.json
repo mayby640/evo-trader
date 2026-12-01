@@ -55,7 +55,7 @@
    "tier": "main",
    "win_rate": 0.2,
    "progress": "5/100",
-   "champion_gate": "fail",
+   "champion_gate": "unknown",
    "status": "جمع بيانات"
   },
   "1d": {
@@ -75,6 +75,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-01T01:20:23.192Z",
+ "generated": "2026-12-01T07:20:24.225Z",
  "ready_after": 100
 }

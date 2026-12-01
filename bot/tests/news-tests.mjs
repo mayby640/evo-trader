@@ -251,6 +251,10 @@ assert.equal(parseReview('{"lessons_ar":["a","b","c","d","e","f","g"],"hypothese
   assert.equal((st.gpop||[]).length,gpop0,"champion population untouched"); assert.equal((st.pop||[]).length,pop0,"training population untouched");
   assert(st.change_log.some(c=>c.type==="trade_review"),"review logged"); assert(outR.review&&outR.review.n>=1,"review stats out");
   const c1=calls; await b.reviewStep(stRev,{},"crypto",Date.now(),new Date().toISOString(),false,{}); assert.equal(calls,c1,"20h cadence: no second call");
+  // cumulative learning: the next review sees prior lessons and must build on them, not restart from zero (user 2026-12-02 00:10)
+  let seenRP2=""; b.llmFn=async(e,p)=>{ seenRP2=p; return {text:'{"lessons_ar":["درس ثاني مبني على الأول"],"sample_note_ar":"ن","hypotheses":[]}',provider:"mock"}; };
+  stRev.meta.review_at=0; await b.reviewStep(stRev,{},"crypto",Date.now(),new Date().toISOString(),false,{});
+  assert(seenRP2.includes("PRIOR LESSONS")&&seenRP2.includes("الشراء مع news:against"),"review prompt carries prior lessons to build on");
   // an empty review (LLM failure) never burns the 20h slot: retry in 30 min
   b.llmFn=async()=>{ calls++; return {text:"garbage no json",provider:"mock"}; };
   const stF=store.get("st:crypto"); stF.meta.review_at=0; stF.meta.review=null; await b.reviewStep(stF,{},"crypto",Date.now(),new Date().toISOString(),false,{});

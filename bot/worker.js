@@ -304,6 +304,7 @@ function heldCandles(pos, tf, now) { const ms = TF_MS[tf]; const om = Date.parse
 function watch(st, qs, now, nowIso) {
   const closed = [];
   for (const [tf, acct] of Object.entries(st.accounts)) for (const pos of [...acct.positions]) {
+    const cap = holdCandles(HOLD_H[tf][3], tf); if (pos.max_hold > cap) { pos.max_hold = cap; st.dirty = true; } // pre-migration positions kept raw candle counts (384 old "cycles" on 1d ≈ a year); clamp to the timeframe's ladder max so the timeout exit still works
     const q = qs[pos.symbol]; if (!q || q.stale) continue; const live = q.mid; let lvl = null, why = null;
     if (pos.side === 1) { if (live <= pos.stop) { lvl = pos.stop; why = "stop-live"; } else if (live >= pos.target) { lvl = pos.target; why = "target-live"; } }
     else { if (live >= pos.stop) { lvl = pos.stop; why = "stop-live"; } else if (live <= pos.target) { lvl = pos.target; why = "target-live"; } }

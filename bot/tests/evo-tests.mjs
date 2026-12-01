@@ -22,6 +22,14 @@ await b.tick("crypto"); assert.equal(store.get("shdash:crypto").promotions.filte
 console.log("accounts positions kept:", JSON.stringify(Object.values(st.accounts).map(a=>a.positions.length)), "closed", JSON.stringify(Object.values(st.accounts).map(a=>a.closed.length)));
 // new genomes were bred and old replaced
 console.log("evolution log:", JSON.stringify(sd.evolution.slice(-1)[0]).slice(0,400));
+// dev-window retire: a genome that cannot reach 30 trades even historically is culled early; no gate record = not judged
+{ const st5=store.get("st:crypto"); const sh5=b.sh.crypto; const tf="4h"; const champ5=st5.follows[tf];
+  const cand=st5.gpop.filter(g=>g.tf===tf&&g.id!==champ5); const dead=cand[0].id, fresh=cand[1].id;
+  for (const g of cand) { g.born=Date.now(); if(sh5[g.id]){ sh5[g.id].acct.closed=[]; sh5[g.id].dirty=true; } }
+  const bg=store.get("btgate"); bg.gate.genomes={}; bg.gate.genomes[dead]={verdict:"unknown",tf,dev:{n:3,mean:0},holdout_n:4,p:null}; store.set("btgate",bg);
+  st5.meta.evo_at=0; store.set("st:crypto",st5); await b.tick("crypto");
+  const st6=store.get("st:crypto"); assert(!st6.gpop.some(g=>g.id===dead),"historically dead genome culled early"); assert(st6.gpop.some(g=>g.id===fresh),"no gate record: not judged, keeps its trial"); assert(st6.follows[tf]===champ5,"champion untouched");
+  console.log("HISTDEAD OK"); }
 console.log("EVO TESTS OK");
 
 // --- hardening: ranking, tagging, 30-trade promotion with no-degradation check

@@ -237,14 +237,16 @@ assert.deepEqual(parseStudy('{"note_ar":"x","hypotheses":[{"no_tools":1},null]}'
   assert.equal(xplLlmGenome({tools:{rsi:{period:14}}},"5m","xs-bad"),null,"fewer than 2 tools rejected"); }
 console.log("STUDY OK");
 // batch trade review: lessons stored, hypotheses enter the exploration pool ONLY, champions/training untouched, ~20h cadence (user 2026-12-01 18:25)
-assert.deepEqual(parseReview('noise {"lessons_ar":["درس أول عن الصفقات","قصير"],"sample_note_ar":"العينة صغيرة","hypotheses":[{"tools":{"rsi":{"period":14}}}]} tail'),{lessons:["درس أول عن الصفقات"],note_ar:"العينة صغيرة",hypotheses:[{tools:{rsi:{period:14}}}]},"review parse: lessons + note + hypotheses");
-assert.deepEqual(parseReview("not json"),{lessons:[],note_ar:"",hypotheses:[]},"review parse tolerates junk");
+assert.deepEqual(parseReview('noise {"lessons_ar":["درس أول عن الصفقات","قصير"],"sample_note_ar":"العينة صغيرة","hypotheses":[{"tools":{"rsi":{"period":14}}}]} tail'),{lessons:["درس أول عن الصفقات"],note_ar:"العينة صغيرة",hypotheses:[{tools:{rsi:{period:14}}}],supersedes:[]},"review parse: lessons + note + hypotheses");
+assert.deepEqual(parseReview("not json"),{lessons:[],note_ar:"",hypotheses:[],supersedes:[]},"review parse tolerates junk");
 assert.equal(parseReview('{"lessons_ar":["a","b","c","d","e","f","g"],"hypotheses":[1,2,3,4,5]}').lessons.length,0,"short strings are not lessons");
 { const nd0=b.noDaily, lf0=b.llmFn; b.noDaily=false;
   st=store.get("st:crypto"); st.meta.review_at=0; st.news.recent=[{t:"Bitcoin rally lifts the market",ts:Date.now(),src:"x"}]; st.news.mood={BTCUSDT:{s:0.4,ts:Date.now()}};
+  for (let i2 = 0; i2 < 29; i2++) st.accounts["15m"].closed.push({genome:"g-1",symbol:"ETHUSDT",side:1,entry:3000,entry_mid:3000,exit:3030,exit_mid:3030,qty_usd:100,pnl:0.5,pnl_pct:1,opened:new Date(Date.now()-(i2+3)*3600000).toISOString(),closed:new Date(Date.now()-(i2+2)*3600000).toISOString(),reason:"target",tools:["ema_trend"],ctx:{rv:9,m:0,nr:0,lw:0,ev:null,agr:3,ns:null}}); // 30+ trades so the review is an established basis (citation rule); pushed BEFORE the BTC trade so slice(-20) keeps it
   st.accounts["15m"].closed.push({genome:"g-1",symbol:"BTCUSDT",side:1,entry:60000,entry_mid:60000,exit:60600,exit_mid:60600,qty_usd:100,pnl:0.8,pnl_pct:0.8,opened:new Date(Date.now()-3600000).toISOString(),closed:new Date().toISOString(),reason:"target",tools:["ema_trend"],ctx:{rv:9,m:0.5,nr:0.5,lw:0.3,ev:null,agr:4,ns:null}});
   st.xpl=st.xpl||{tf:"1h",pool:[],accts:{},lc:{},log:[],last_cycle:0,opened:0,closed:0}; st.xpl.tf="1h"; st.xpl.pool=st.xpl.pool||[]; st.xpl.accts=st.xpl.accts||{};
   st.xpl.archive=[{genome:"xg-old",symbol:"ETHUSDT",side:-1,entry:3000,entry_mid:3000,exit:3012,exit_mid:3012,qty_usd:30,pnl:-0.12,pnl_pct:-0.4,opened:new Date(Date.now()-7200000).toISOString(),closed:new Date().toISOString(),reason:"stop",tools:["rsi"]}];
+  for (let i2 = 0; i2 < 29; i2++) st.xpl.archive.push({genome:"xg-fill",symbol:"BTCUSDT",side:1,entry:60000,entry_mid:60000,exit:60300,exit_mid:60300,qty_usd:30,pnl:0.2,pnl_pct:0.5,opened:new Date(Date.now()-(i2+4)*3600000).toISOString(),closed:new Date(Date.now()-(i2+3)*3600000).toISOString(),reason:"target",tools:["ema_trend"]}); // 30+ reviewed trades so the review itself is an established basis (citation rule)
   const gpop0=(st.gpop||[]).length, pop0=(st.pop||[]).length, pool0=st.xpl.pool.length; store.set("st:crypto",st);
   let seenRP=""; let calls=0; b.llmFn=async(e,p)=>{ calls++; seenRP=p; return {text:'{"lessons_ar":["الشراء مع news:against على 15m خسر 3 من 4 صفقات"],"sample_note_ar":"العينة لسه صغيرة جدا (أقل من 30 صفقة لكل نمط)","hypotheses":[{"tools":{"rsi":{"period":14},"macd":{"fast":12}},"entry_min":1.1}]}',provider:"mock"}; };
   const stRev=store.get("st:crypto"); const outR={}; await b.reviewStep(stRev,{},"crypto",Date.now(),new Date().toISOString(),false,outR); st=stRev; // the tick owns saving in production; here assert on the mutated state object
@@ -258,7 +260,15 @@ assert.equal(parseReview('{"lessons_ar":["a","b","c","d","e","f","g"],"hypothese
   // cumulative learning: the next review sees prior lessons and must build on them, not restart from zero (user 2026-12-02 00:10)
   let seenRP2=""; b.llmFn=async(e,p)=>{ seenRP2=p; return {text:'{"lessons_ar":["درس ثاني مبني على الأول"],"sample_note_ar":"ن","hypotheses":[]}',provider:"mock"}; };
   stRev.meta.review_at=0; await b.reviewStep(stRev,{},"crypto",Date.now(),new Date().toISOString(),false,{});
-  assert(seenRP2.includes("PRIOR LESSONS")&&seenRP2.includes("الشراء مع news:against"),"review prompt carries prior lessons to build on");
+  assert(seenRP2.includes("PRIOR LESSONS")&&seenRP2.includes("الشراء مع news:against")&&seenRP2.includes("[راسخ]"),"review prompt carries prior lessons with tier tags to build on");
+  // supersede-not-delete: a later review contradicting a lesson retires it from prompts but keeps the record (user 2026-12-02)
+  b.llmFn=async(e,p)=>{ return {text:'{"lessons_ar":["درس مصحح بدليل أحدث يعارض الأول"],"sample_note_ar":"ن","supersedes_ar":["الشراء مع news:against"],"hypotheses":[]}',provider:"mock"}; };
+  stRev.meta.review_at=0; await b.reviewStep(stRev,{},"crypto",Date.now(),new Date().toISOString(),false,{});
+  assert(stRev.lessons[0].superseded_by&&stRev.lessons[0].lessons.length===1,"contradicted lesson marked superseded, record kept");
+  assert(stRev.change_log.some(c=>c.type==="lesson_superseded"),"supersede logged");
+  let seenRP3=""; b.llmFn=async(e,p)=>{ seenRP3=p; return {text:'{"lessons_ar":["درس رابع"],"sample_note_ar":"ن","hypotheses":[]}',provider:"mock"}; };
+  stRev.meta.review_at=0; await b.reviewStep(stRev,{},"crypto",Date.now(),new Date().toISOString(),false,{});
+  assert(!seenRP3.includes("الشراء مع news:against"),"superseded lesson no longer reaches the prompt");
   // an empty review (LLM failure) never burns the 20h slot: retry in 30 min
   b.llmFn=async()=>{ calls++; return {text:"garbage no json",provider:"mock"}; };
   const stF=store.get("st:crypto"); stF.meta.review_at=0; stF.meta.review=null; await b.reviewStep(stF,{},"crypto",Date.now(),new Date().toISOString(),false,{});

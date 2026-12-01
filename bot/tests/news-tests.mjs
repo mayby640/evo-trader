@@ -1,5 +1,5 @@
 const isLLM=u=>/generativelanguage|api\.groq\.com/.test(String(u));
-import {parseAiAlerts,parseRss,newsSymbols,newsBlocked,Bot,spreadStat,spreadBlockOk,xplGenome,xplLlmGenome,parseStudy,signal} from "./worker.mjs"; import assert from "assert";
+import {parseAiAlerts,parseRss,newsSymbols,newsBlocked,Bot,spreadStat,spreadBlockOk,xplGenome,xplLlmGenome,parseStudy,parseReview,signal} from "./worker.mjs"; import assert from "assert";
 // parsing
 const rss=`<rss><channel><item><title><![CDATA[Bitcoin exchange hacked, $100M stolen]]></title><pubDate>${new Date().toUTCString()}</pubDate></item><item><title>Routine weekly outlook</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
 const items=parseRss(rss); assert.equal(items.length,2); assert.equal(items[0].title,"Bitcoin exchange hacked, $100M stolen");
@@ -232,3 +232,31 @@ assert.deepEqual(parseStudy('{"note_ar":"x","hypotheses":[{"no_tools":1},null]}'
   assert([4,8].includes(g.max_hold_h),"hold snapped to a short ladder rung");
   assert.equal(xplLlmGenome({tools:{rsi:{period:14}}},"5m","xs-bad"),null,"fewer than 2 tools rejected"); }
 console.log("STUDY OK");
+// batch trade review: lessons stored, hypotheses enter the exploration pool ONLY, champions/training untouched, ~20h cadence (user 2026-12-01 18:25)
+assert.deepEqual(parseReview('noise {"lessons_ar":["درس أول عن الصفقات","قصير"],"sample_note_ar":"العينة صغيرة","hypotheses":[{"tools":{"rsi":{"period":14}}}]} tail'),{lessons:["درس أول عن الصفقات"],note_ar:"العينة صغيرة",hypotheses:[{tools:{rsi:{period:14}}}]},"review parse: lessons + note + hypotheses");
+assert.deepEqual(parseReview("not json"),{lessons:[],note_ar:"",hypotheses:[]},"review parse tolerates junk");
+assert.equal(parseReview('{"lessons_ar":["a","b","c","d","e","f","g"],"hypotheses":[1,2,3,4,5]}').lessons.length,0,"short strings are not lessons");
+{ const nd0=b.noDaily, lf0=b.llmFn; b.noDaily=false;
+  st=store.get("st:crypto"); st.meta.review_at=0; st.news.recent=[{t:"Bitcoin rally lifts the market",ts:Date.now(),src:"x"}]; st.news.mood={BTCUSDT:{s:0.4,ts:Date.now()}};
+  st.accounts["15m"].closed.push({genome:"g-1",symbol:"BTCUSDT",side:1,entry:60000,entry_mid:60000,exit:60600,exit_mid:60600,qty_usd:100,pnl:0.8,pnl_pct:0.8,opened:new Date(Date.now()-3600000).toISOString(),closed:new Date().toISOString(),reason:"target",tools:["ema_trend"],ctx:{rv:9,m:0.5,nr:0.5,lw:0.3,ev:null,agr:4,ns:null}});
+  st.xpl=st.xpl||{tf:"1h",pool:[],accts:{},lc:{},log:[],last_cycle:0,opened:0,closed:0}; st.xpl.tf="1h"; st.xpl.pool=st.xpl.pool||[]; st.xpl.accts=st.xpl.accts||{};
+  st.xpl.archive=[{genome:"xg-old",symbol:"ETHUSDT",side:-1,entry:3000,entry_mid:3000,exit:3012,exit_mid:3012,qty_usd:30,pnl:-0.12,pnl_pct:-0.4,opened:new Date(Date.now()-7200000).toISOString(),closed:new Date().toISOString(),reason:"stop",tools:["rsi"]}];
+  const gpop0=(st.gpop||[]).length, pop0=(st.pop||[]).length, pool0=st.xpl.pool.length; store.set("st:crypto",st);
+  let seenRP=""; let calls=0; b.llmFn=async(e,p)=>{ calls++; seenRP=p; return {text:'{"lessons_ar":["الشراء مع news:against على 15m خسر 3 من 4 صفقات"],"sample_note_ar":"العينة لسه صغيرة جدا (أقل من 30 صفقة لكل نمط)","hypotheses":[{"tools":{"rsi":{"period":14},"macd":{"fast":12}},"entry_min":1.1}]}',provider:"mock"}; };
+  const stRev=store.get("st:crypto"); const outR={}; await b.reviewStep(stRev,{},"crypto",Date.now(),new Date().toISOString(),false,outR); st=stRev; // the tick owns saving in production; here assert on the mutated state object
+  assert(seenRP.includes("LIVE 15m BTCUSDT")&&seenRP.includes("XPL-done:xg-old")&&seenRP.includes("NEWS BY PAIR")&&seenRP.includes("BTCUSDT"),"prompt carries live + archived exploration trades and per-pair news");
+  assert(st.lessons&&st.lessons.length===1&&st.lessons[0].lessons.length===1&&st.lessons[0].note.includes("صغيرة"),"lessons stored durably");
+  const xr=st.xpl.pool.filter(g=>String(g.id).startsWith("xr-")); assert(xr.length===1&&xr[0].source==="review"&&st.xpl.accts[xr[0].id],"hypothesis injected into the exploration pool");
+  assert.equal(st.xpl.pool.length,pool0+1,"pool grew by exactly the injected hypotheses");
+  assert.equal((st.gpop||[]).length,gpop0,"champion population untouched"); assert.equal((st.pop||[]).length,pop0,"training population untouched");
+  assert(st.change_log.some(c=>c.type==="trade_review"),"review logged"); assert(outR.review&&outR.review.n>=1,"review stats out");
+  const c1=calls; await b.reviewStep(stRev,{},"crypto",Date.now(),new Date().toISOString(),false,{}); assert.equal(calls,c1,"20h cadence: no second call");
+  b.noDaily=nd0; b.llmFn=lf0; }
+// explorer archive: a retired scout's closed trades survive its account
+{ const mk=(i)=>({genome:"xg-t1",symbol:"BTCUSDT",side:1,entry:60000,entry_mid:60000,exit:59400,exit_mid:59400,qty_usd:30,pnl:-0.3,pnl_pct:-1,opened:new Date(Date.now()-(i+2)*3600000).toISOString(),closed:new Date(Date.now()-(i+1)*3600000).toISOString(),reason:"stop",tools:["rsi"]});
+  const g=xplGenome(()=>0.5,"1h","xg-t1"); g.born=Date.now()-3*86400000;
+  const st2={meta:{ticks:0},accounts:{},news:{blocks:{}},decisions:[],change_log:[],xpl:{tf:"1h",pool:[g],accts:{"xg-t1":{balance:900,positions:[],closed:Array.from({length:12},(_,i)=>mk(i))}},lc:{},log:[],last_cycle:0,opened:12,closed:12}};
+  await b.xplStep(st2,null,"crypto",{},Date.now(),new Date().toISOString(),{},async()=>{throw new Error("no-fetch")},()=>false,[],[],false,false,{});
+  assert.equal((st2.xpl.archive||[]).length,12,"retired scout's trades archived"); assert.equal(st2.xpl.archive[0].genome,"xg-t1","archive carries the genome id");
+  assert(!st2.xpl.accts["xg-t1"],"account removed after archiving"); assert(st2.xpl.pool.length>=5,"pool refilled"); }
+console.log("REVIEW OK");

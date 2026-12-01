@@ -26,6 +26,12 @@ let r=await b.fetch(new Request("https://do/control?market=crypto&action=pause&t
 await b.tick("crypto"); let st=store.get("st:crypto"); assert.equal(st.accounts["1h"].paused,true); assert.equal(st.accounts["4h"].paused||false,false);
 await b.fetch(new Request("https://do/control?market=crypto&action=resume&tf=1h")); await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(st.accounts["1h"].paused,false);
 r=await b.fetch(new Request("https://do/control?market=crypto&action=hack")); assert.equal(r.status,400);
+// control demote: back to the champion the current one replaced; skipped without a promotion record
+st=store.get("st:crypto"); st.follows["4h"]="g-neww"; st.promotions=(st.promotions||[]).concat([{ts:"2026-11-01T00:00:00.000Z",tf:"4h",from:"g-oldd",to:"g-prev"},{ts:"2026-11-20T00:00:00.000Z",tf:"4h",from:"g-prev",to:"g-neww"}]); store.set("st:crypto",st);
+r=await b.fetch(new Request("https://do/control?market=crypto&action=demote")); assert.equal(r.status,400); // demote needs tf
+r=await b.fetch(new Request("https://do/control?market=crypto&action=demote&tf=4h")); assert((await r.json()).ok);
+await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(st.follows["4h"],"g-prev"); assert(st.change_log.some(c=>c.type==="control"&&c.note.includes("demote crypto 4h g-neww -> g-prev"))); assert.equal(st.meta.prev_follows["4h"],"g-prev");
+r=await b.fetch(new Request("https://do/control?market=crypto&action=demote&tf=1h")); await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(st.follows["1h"],st.meta.prev_follows["1h"]); assert(st.change_log.filter(c=>c.type==="control"&&c.note.startsWith("demote")).length===1); // no promo record for 1h: skipped, unchanged
 // drawdown trip blocks entries and shows in dash
 st.accounts["1h"].balance=850; st.accounts["1h"].peak=1000; store.set("st:crypto",st); await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(st.accounts["1h"].guard.reason,"drawdown");
 const d=store.get("dash:crypto"); assert.equal(d.summary.accounts?.["1h"]?.guard?.reason ?? d.accounts?.["1h"]?.guard?.reason ?? "x","drawdown");

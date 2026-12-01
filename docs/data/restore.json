@@ -1,5 +1,5 @@
 {
- "note": "2026-12-01 counterfactual restores: 11 crypto + 1 forex (x4h-5) genomes net-positive on the untouched holdout (n>=30) that the dev-performance prune killed. Prune rule is inactivity-only from now on; restored genomes are holdout-contaminated (stamped, fresh forward paper record only).",
+ "note": "2026-12-01 counterfactual restores: 11 crypto + 1 forex (x4h-5) genomes net-positive on the untouched holdout (n>=30) that the dev-performance prune killed. Prune rule is inactivity-only from now on; restored genomes are holdout-contaminated (stamped, fresh forward paper record only). 2026-12-01 (user-approved): the 8 confirmed-dead crypto genomes (dev<=0 AND holdout<=0, n>=30) are pinned in retire_ids.",
  "crypto": {
   "restore_ids": [
    "x1h-1",
@@ -14,7 +14,16 @@
    "e-tp91ix4h2",
    "e-tp9i8k4h1"
   ],
-  "retire_ids": []
+  "retire_ids": [
+   "e-tp9i8k5m2",
+   "g-1a9ce4",
+   "g-3cfa0e",
+   "x1h-0",
+   "x1h-2",
+   "x1h-3",
+   "e-tp91ix1h1",
+   "e-tp91ix1h2"
+  ]
  },
  "forex": {
   "restore_ids": [

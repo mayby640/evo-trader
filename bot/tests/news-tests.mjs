@@ -52,6 +52,10 @@ let bad=await b.fetch(new Request("https://do/control?market=crypto&action=close
   reset(); ask("not json"); r=await b.tick("crypto"); assert.equal(r.news.assess,"unparseable"); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
   // prompt carries prices, accounts, market state and current blocks
   reset(); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"هادئ"}'); r=await b.tick("crypto"); assert(seenPrompt.includes("ACCOUNTS")&&seenPrompt.includes("BTC ")&&seenPrompt.includes("CURRENT BLOCKS: BTCUSDT")&&seenPrompt.includes("market OPEN")); assert.equal(store.get("st:crypto").news.assess_last.view,"هادئ");
+  // assessor reads the accumulated review lessons as weak hints, never sole block grounds (parent approval 2026-12-02 00:14 under the 18:16 improvements grant)
+  reset(); st=store.get("st:crypto"); st.lessons=[{ts:new Date().toISOString(),market:"crypto",n:60,lessons:["درس اختباري مميز عن خسائر 4h المتكررة"],note:"ن"}]; store.set("st:crypto",st); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto");
+  assert(seenPrompt.includes("LESSONS FROM OUR OWN CLOSED-TRADE REVIEWS")&&seenPrompt.includes("درس اختباري مميز"),"assessor prompt carries accumulated lessons");
+  st=store.get("st:crypto"); st.lessons=[]; store.set("st:crypto",st);
   // lift decided by LLM
   reset(); ask('{"symbols":[{"s":"BTC","action":"lift","risk":"low","reason_ar":"الوضع هدي"}],"market":{"action":"hold"},"view_ar":"x"}'); r=await b.tick("crypto"); st=store.get("st:crypto"); assert(!newsBlocked(st,"BTCUSDT",Date.now())); assert(st.change_log.some(c=>c.type==="llm_unblock"));
   // 72h cap: warning at 66h (once), forced review at 72h (hold restarts the clock, never auto-lifts), LLM down => notice, block stays

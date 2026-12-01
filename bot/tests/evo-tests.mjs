@@ -24,11 +24,12 @@ console.log("accounts positions kept:", JSON.stringify(Object.values(st.accounts
 console.log("evolution log:", JSON.stringify(sd.evolution.slice(-1)[0]).slice(0,400));
 // dev-window retire: a genome that cannot reach 30 trades even historically is culled early; no gate record = not judged
 { const st5=store.get("st:crypto"); const sh5=b.sh.crypto; const tf="4h"; const champ5=st5.follows[tf];
-  const cand=st5.gpop.filter(g=>g.tf===tf&&g.id!==champ5); const dead=cand[0].id, fresh=cand[1].id;
+  const cand=st5.gpop.filter(g=>g.tf===tf&&g.id!==champ5); const dead=cand[0].id, fresh=cand[1].id, rare2=cand[2].id;
   for (const g of cand) { g.born=Date.now(); if(sh5[g.id]){ sh5[g.id].acct.closed=[]; sh5[g.id].dirty=true; } }
-  const bg=store.get("btgate"); bg.gate.genomes={}; bg.gate.genomes[dead]={verdict:"unknown",tf,dev:{n:3,mean:0},holdout_n:4,p:null}; store.set("btgate",bg);
+  const dd=st5.gpop.find(g=>g.id===dead); dd.born=Date.now()-20*86400000; const rr=st5.gpop.find(g=>g.id===rare2); rr.born=Date.now()-20*86400000;
+  const bg=store.get("btgate"); bg.gate.genomes={}; bg.gate.genomes[dead]={verdict:"unknown",tf,dev:{n:0,mean:null},holdout_n:0,p:null}; bg.gate.genomes[rare2]={verdict:"unknown",tf,dev:{n:3,mean:0},holdout_n:4,p:null}; store.set("btgate",bg);
   st5.meta.evo_at=0; store.set("st:crypto",st5); await b.tick("crypto");
-  const st6=store.get("st:crypto"); assert(!st6.gpop.some(g=>g.id===dead),"historically dead genome culled early"); assert(st6.gpop.some(g=>g.id===fresh),"no gate record: not judged, keeps its trial"); assert(st6.follows[tf]===champ5,"champion untouched");
+  const st6=store.get("st:crypto"); assert(!st6.gpop.some(g=>g.id===dead),"total silence + 14d: culled"); assert(st6.gpop.some(g=>g.id===rare2),"rare-signal genome (7 historical trades) is never culled"); assert(st6.gpop.some(g=>g.id===fresh),"no gate record: not judged, keeps its trial"); assert(st6.follows[tf]===champ5,"champion untouched");
   console.log("HISTDEAD OK"); }
 console.log("EVO TESTS OK");
 
@@ -126,11 +127,17 @@ console.log("HOLD+QUEUE OK");
   const x=stp(); const tf2="1h"; const chids=new Set(Object.values(x.follows||{})); const cand=x.gpop.filter(g=>g.tf===tf2&&shp[g.id]&&!chids.has(g.id)).slice(0,2).map(g=>g.id);
   const [rid, did]=cand;
   x.gpop=x.gpop.filter(g=>g.id!==rid); store.set("st:crypto",x);            // rid already out (restore target); did still in (retire target)
-  if(shp[rid]){ shp[rid].retired=true; shp[rid].dirty=true; }
+  if(shp[rid]){ shp[rid].retired=true; shp[rid].acct.closed=[{pnl:-1,pnl_pct:-1,closed:"2026-11-29T00:00:00Z"}]; shp[rid].dirty=true; } // pre-restore live history: must be wiped
   store.set("restoredoc",{at:Date.now(),json:{crypto:{restore_ids:[rid,"ghost-id"],retire_ids:[did]}}});
   store.set("ctl:crypto",[{action:"restore",at:new Date().toISOString()}]);
   await b.tick("crypto"); const y=stp(); const yids=y.gpop.map(g=>g.id);
   assert(yids.includes(rid),"listed id restored to gpop"); assert(shp[rid]&&shp[rid].retired===false,"restored shadow active");
   assert(!yids.includes(did),"retire_ids stay out"); assert(!yids.includes("ghost-id"),"unknown id skipped");
   assert(y.meta.restore&&y.meta.restore.restored===1&&y.meta.restore.reRetired===1,"restore record");
+  assert(shp[rid].g.holdout_contaminated===true&&shp[rid].g.restored_at,"restored genome stamped: holdout no longer independent evidence");
+  assert(shp[rid].acct.closed.length===0,"live paper record restarts at the restore date (fresh forward trades only)");
+  shp[rid].acct.closed.push({pnl:1,pnl_pct:1,closed:"2026-12-01T08:00:00Z"}); shp[rid].dirty=true;
+  store.set("ctl:crypto",[{action:"restore",at:new Date().toISOString()}]); await b.tick("crypto");
+  assert(shp[rid].acct.closed.length===1,"re-run does not wipe fresh forward trades (restored_at guard)");
+  const yg=stp().gpop.find(g=>g.id===rid); assert(yg&&yg.holdout_contaminated===true,"stamp visible on the gpop genome");
   console.log("RESTORE OK", JSON.stringify(y.meta.restore)); }

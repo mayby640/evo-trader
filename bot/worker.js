@@ -538,7 +538,8 @@ export class Bot {
   }
   async reviewStep(st, sh, market, now, nowIso, fx, out) {
     if (this.noDaily || this.noReview) return; if (!this.env.AI && !this.llmFn) return; if (!st.xpl || !st.xpl.pool) return;
-    if (now - ((st.meta || {}).review_at || 0) < REVIEW_EVERY_MS) return;
+    const lastR = (st.meta || {}).review; const failedLast = !!(lastR && lastR.ok === undefined && (st.lessons || []).length === 0 && now - ((st.meta || {}).review_at || 0) < REVIEW_EVERY_MS + 3600000); // one-time migration: the pre-retry code stamped a failed (empty) first review as consuming the 20h slot
+    if (!failedLast && now - ((st.meta || {}).review_at || 0) < REVIEW_EVERY_MS) return;
     st.meta.review_at = now; st.dirty = true;
     const holdMin = t => { const o = Date.parse(t.opened), c = Date.parse(t.closed); return isFinite(o) && isFinite(c) ? Math.round((c - o) / 60000) + "min" : "?"; };
     const fmt = (track, tf, t) => track + " " + tf + " " + t.symbol + (t.side === 1 ? " long" : " short") + " " + (t.pnl_pct > 0 ? "+" : "") + t.pnl_pct + "% (" + t.reason + ", held " + holdMin(t) + ", tools " + ((t.tools || []).join("+") || "?") + (t.ctx ? ", " + ctxTags(t.ctx).join(",") : "") + ")";
@@ -559,8 +560,9 @@ export class Bot {
     try { const r2 = await (this.llmFn || llmChat)(this.env, prompt, 1500, "fast"); const pj = parseReview(r2.text); lessons = pj.lessons; note = pj.note_ar;
       for (const h of pj.hypotheses) { const g = xplLlmGenome(h, tf, "xr-" + Math.floor(now / 1000).toString(36) + "-" + added.length); if (!g) continue; g.source = "review"; g.born = now; st.xpl.pool.push(g); st.xpl.accts[g.id] = { balance: XPL_BALANCE, positions: [], closed: [] }; added.push(g.id); } } catch (e) { out.review_err = String(e).slice(0, 100); }
     if (lessons.length || note) { st.lessons = (st.lessons || []).concat([{ ts: nowIso, market, n: trades.length, lessons, note }]).slice(-30); st.dirty = true; }
-    st.meta.review = { at: nowIso, n: trades.length, lessons: lessons.length, injected: added };
-    st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "trade_review", note: "مراجعة شاملة لـ" + trades.length + " صفقة مقفولة — دروس: " + lessons.length + (added.length ? " — فرضيات دخلت الاستكشاف: " + added.join(", ") : "") + (note ? " — " + String(note).slice(0, 150) : "") }]).slice(-100);
+    const okR = lessons.length > 0 || note.length > 0; if (!okR) st.meta.review_at = now - REVIEW_EVERY_MS + 30 * 60000; // an empty review = the LLM call failed or returned nothing usable: retry in 30 min, never burn the 20h slot on a failed call
+    st.meta.review = { at: nowIso, ok: okR, n: trades.length, lessons: lessons.length, injected: added };
+    st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "trade_review", note: "مراجعة شاملة لـ" + trades.length + " صفقة مقفولة — دروس: " + lessons.length + (added.length ? " — فرضيات دخلت الاستكشاف: " + added.join(", ") : "") + (note ? " — " + String(note).slice(0, 150) : "") + (okR ? "" : " — مكالمة النموذج رجّعت بلا محتوى، إعادة المحاولة خلال 30 دقيقة") }]).slice(-100);
     out.review = st.meta.review;
   }
   // ---- training (shadow) accounts: every non-champion genome trades its own paper account, kept apart from the real-trading state ----

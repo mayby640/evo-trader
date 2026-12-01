@@ -251,6 +251,15 @@ assert.equal(parseReview('{"lessons_ar":["a","b","c","d","e","f","g"],"hypothese
   assert.equal((st.gpop||[]).length,gpop0,"champion population untouched"); assert.equal((st.pop||[]).length,pop0,"training population untouched");
   assert(st.change_log.some(c=>c.type==="trade_review"),"review logged"); assert(outR.review&&outR.review.n>=1,"review stats out");
   const c1=calls; await b.reviewStep(stRev,{},"crypto",Date.now(),new Date().toISOString(),false,{}); assert.equal(calls,c1,"20h cadence: no second call");
+  // an empty review (LLM failure) never burns the 20h slot: retry in 30 min
+  b.llmFn=async()=>{ calls++; return {text:"garbage no json",provider:"mock"}; };
+  const stF=store.get("st:crypto"); stF.meta.review_at=0; stF.meta.review=null; await b.reviewStep(stF,{},"crypto",Date.now(),new Date().toISOString(),false,{});
+  assert(Math.abs((stF.meta.review_at + 20*3600000) - (Date.now() + 30*60000)) < 60000,"failed review retries in 30 min, not 20h"); assert.equal(stF.meta.review.ok,false,"failure marked");
+  assert(stF.change_log.some(c=>c.type==="trade_review"&&String(c.note).includes("إعادة المحاولة")),"retry logged");
+  // migration: a pre-fix empty review record (no ok flag, no stored lessons) does not block a retry
+  b.llmFn=async(e,p)=>{ calls++; return {text:'{"lessons_ar":["درس بعد الإصلاح وإعادة المحاولة"],"sample_note_ar":"ملاحظة","hypotheses":[]}',provider:"mock"}; };
+  const stM=store.get("st:crypto"); stM.meta.review_at=Date.now()-3600000; stM.meta.review={at:new Date().toISOString(),n:60,lessons:0,injected:[]}; stM.lessons=[]; const c2=calls;
+  await b.reviewStep(stM,{},"crypto",Date.now(),new Date().toISOString(),false,{}); assert.equal(calls,c2+1,"pre-fix failed record retries immediately"); assert(stM.lessons.length===1&&stM.meta.review.ok===true,"retry produced and stored lessons");
   b.noDaily=nd0; b.llmFn=lf0; }
 // explorer archive: a retired scout's closed trades survive its account
 { const mk=(i)=>({genome:"xg-t1",symbol:"BTCUSDT",side:1,entry:60000,entry_mid:60000,exit:59400,exit_mid:59400,qty_usd:30,pnl:-0.3,pnl_pct:-1,opened:new Date(Date.now()-(i+2)*3600000).toISOString(),closed:new Date(Date.now()-(i+1)*3600000).toISOString(),reason:"stop",tools:["rsi"]});

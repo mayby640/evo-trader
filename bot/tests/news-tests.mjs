@@ -1,5 +1,5 @@
 const isLLM=u=>/generativelanguage|api\.groq\.com/.test(String(u));
-import {parseAiAlerts,parseRss,newsSymbols,newsBlocked,Bot,spreadStat} from "./worker.mjs"; import assert from "assert";
+import {parseAiAlerts,parseRss,newsSymbols,newsBlocked,Bot,spreadStat,xplGenome,xplLlmGenome,parseStudy,signal} from "./worker.mjs"; import assert from "assert";
 // parsing
 const rss=`<rss><channel><item><title><![CDATA[Bitcoin exchange hacked, $100M stolen]]></title><pubDate>${new Date().toUTCString()}</pubDate></item><item><title>Routine weekly outlook</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
 const items=parseRss(rss); assert.equal(items.length,2); assert.equal(items[0].title,"Bitcoin exchange hacked, $100M stolen");
@@ -189,3 +189,26 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   assert(Math.abs(spreadStat({},"BTCUSDT",3).typ-3)<0.01,"first sample seeds the norm");
   assert.equal(spreadStat({},"XUSDT",0),null,"no quote, no stat"); }
 console.log("SPREADSTAT OK");
+// exploration track: loose genomes stay within their bounds, and the lowered agreement bar trades what the champion bar rejects
+for (let i=0;i<60;i++){ let h=(i*2654435761)>>>0; const r=()=>{ h=(Math.imul(h,1664525)+1013904223)>>>0; return h/4294967296; };
+  const g=xplGenome(r,"5m","t"+i);
+  assert(g.entry_min>=0.8&&g.entry_min<=1.8,"explorer entry_min below champion bounds");
+  assert(g.size_pct>=0.02&&g.size_pct<=0.04,"explorer notional small");
+  assert([4,8].includes(g.max_hold_h),"explorer holds only the short ladder rungs");
+  assert(Object.keys(g.tools).length>=2,"explorer min tools");
+  assert(g.stop_atr<g.target_atr,"explorer stop below target"); }
+const upSer=n=>{ const kl=[]; let p=100; for(let i=0;i<n;i++){ const o=p; p*=1.001; kl.push({o,h:p*1.0005,l:o*0.9995,c:p,v:1000}); } return kl; };
+const g2={tools:{ema_trend:{fast:9,slow:21},roc:{period:10}},entry_min:1.0}; // both vote +1 on a steady rise: total 2, two agreeing tools
+assert.equal(signal(g2,upSer(80),upSer(80),null)[0],null,"two agreeing tools stay below the champion bar (3)");
+assert.equal(signal(g2,upSer(80),upSer(80),null,2)[0],1,"the exploration track trades them");
+console.log("EXPLORER OK");
+// self-study: output parsing and hypothesis validation
+assert.deepEqual(parseStudy('prefix {"note_ar":"درس الوقف","hypotheses":[{"tools":{"rsi":{"period":10}},"entry_min":1.1}]} suffix'),{note_ar:"درس الوقف",hypotheses:[{tools:{rsi:{period:10}},entry_min:1.1}]});
+assert.deepEqual(parseStudy("not json"),{note_ar:"",hypotheses:[]});
+assert.deepEqual(parseStudy('{"note_ar":"x","hypotheses":[{"no_tools":1},null]}'),{note_ar:"x",hypotheses:[]});
+{ const g=xplLlmGenome({tools:{rsi:{period:99},macd:{fast:12}},entry_min:9,stop_atr:0.1,target_atr:50,size_pct:0.5,max_hold_h:999},"5m","xs-t");
+  assert(g&&g.tools.rsi.period===60,"params clamped to bounds");
+  assert(g.entry_min===2.5&&g.stop_atr===0.8&&g.target_atr===4&&g.size_pct===0.05,"explorer bounds clamp");
+  assert([4,8].includes(g.max_hold_h),"hold snapped to a short ladder rung");
+  assert.equal(xplLlmGenome({tools:{rsi:{period:14}}},"5m","xs-bad"),null,"fewer than 2 tools rejected"); }
+console.log("STUDY OK");

@@ -14,6 +14,19 @@ const MAX_POSITIONS = 4, MIN_AGREE = 3, TASKS_PER_TICK = 40;
 const SH_MAX_POSITIONS = 8, SH_CORR_CAP = { crypto: 3, forex: 2 }; // training accounts only: more concurrent slots than the champion's 4 so evidence accumulates faster, but capped per correlation group so positions are not copies of one signal; main accounts, guard and cost gate unchanged
 const ENTRY_ORDER = ["5m","15m","1h","4h","1d"]; // smallest timeframe first: a bar-close burst never starves 5m
 const FEE = 0.001, SLIP_IN = 1.0, SLIP_OUT = 2.0;
+// exploration track (paper only, user rule 2026-12-01): a small pool of loose genomes trades fast bars at small notional so the system keeps producing real closed trades; every 6h the pool is scored, proven genomes graduate into the evolution training pool (fresh account: the usual 30-forward-trades rule and the gates decide any champion promotion), losers retire, the pool refills. Champions, fallback, guard and GO-LIVE metrics never see these trades.
+const XPL_POOL_N = 5, XPL_MIN_AGREE = 2, XPL_COST_MULT = 2.5, XPL_CORR_CAP = 2, XPL_MAX_POS = 4, XPL_PROMOTE_N = 10, XPL_CYCLE_MS = 6 * 3600000, XPL_TRIAL_MS = 2 * 86400000, XPL_BALANCE = 1000, XPL_FETCH_CAP = 10;
+// standing self-study (user grant 2026-12-01 14:37: the bot studies free sources and keeps improving its own paper results): every 6h one topic from the curriculum is fetched (Wikipedia, free, no key) and the LLM extracts testable hypotheses that enter the EXPLORATION pool only - never champion rules, risk limits, or GO-LIVE metrics.
+const STUDY_EVERY_MS = 6 * 3600000;
+const STUDY_TOPICS = [
+  { t: "حجم الصفقة وإدارة المخاطر", u: "https://en.wikipedia.org/wiki/Position_sizing" },
+  { t: "اتجاه السوق وكشف النطاق", u: "https://en.wikipedia.org/wiki/Market_trend" },
+  { t: "أوامر وقف الخسارة", u: "https://en.wikipedia.org/wiki/Stop-loss_order" },
+  { t: "الارتداد إلى المتوسط", u: "https://en.wikipedia.org/wiki/Mean_reversion_(finance)" },
+  { t: "اتباع الاتجاه", u: "https://en.wikipedia.org/wiki/Trend_following" },
+  { t: "التقلب", u: "https://en.wikipedia.org/wiki/Volatility_(finance)" },
+  { t: "معيار كيلي", u: "https://en.wikipedia.org/wiki/Kelly_criterion" },
+  { t: "التحليل الفني", u: "https://en.wikipedia.org/wiki/Technical_analysis" }];
 
 const rnd = (x, n) => { const k = 10 ** n; return Math.round(x * k) / k; };
 const iso = d => new Date(d).toISOString().replace(/\.\d+Z$/, "Z");
@@ -70,13 +83,13 @@ function vote(name, p, x) {
   return 0;
 }
 function filterTrend(fc) { const c = fc.map(k => k.c); if (c.length < 55) return 0; const f = last(ema(c, 20)), s = last(ema(c, 50)); if (f === null || s === null) return 0; return f > s ? 1 : -1; }
-function signal(g, kl, fkl, mood) {
+function signal(g, kl, fkl, mood, minAgree) {
   const x = { c: kl.map(k => k.c), h: kl.map(k => k.h), l: kl.map(k => k.l), v: kl.map(k => k.v), mood };
   let total = 0; const votes = {};
   for (const [n, p] of Object.entries(g.tools)) { let z = 0; try { z = vote(n, p, x); } catch (e) { z = 0; } votes[n] = z; total += z; }
   if (total === 0) return [null, 0, [], "flat"];
   const side = total > 0 ? 1 : -1; const agreeing = Object.keys(votes).filter(n => votes[n] === side);
-  if (Math.abs(total) < g.entry_min || agreeing.length < MIN_AGREE) return [null, total, agreeing, Math.abs(total) < g.entry_min ? "below" : "agree"];
+  const ma = minAgree || MIN_AGREE; if (Math.abs(total) < g.entry_min || agreeing.length < ma) return [null, total, agreeing, Math.abs(total) < g.entry_min ? "below" : "agree"];
   const ft = filterTrend(fkl); if (ft !== 0 && ft !== side) return [null, total, agreeing, "trend"];
   return [side, total, agreeing];
 }
@@ -172,6 +185,19 @@ function fitness(trades) { if (!trades || trades.length < 3) return 0; const rc 
 function randomGenome(r, tf, id) { const nc = rnd(0.3 + r() * 0.4, 2); const tools = {}; for (const n of Object.keys(TOOL_DEFAULTS)) if (r() < 0.55) tools[n] = Object.assign({}, TOOL_DEFAULTS[n]);
   const names = Object.keys(TOOL_DEFAULTS); while (Object.keys(tools).length < MIN_AGREE) { const n = names[Math.floor(r() * names.length)]; if (!tools[n]) tools[n] = Object.assign({}, TOOL_DEFAULTS[n]); }
   return { id, gen: 0, source: "random", tf, tools, entry_min: rnd(2 + r() * 2, 1), stop_atr: rnd(1 + r() * 2.5, 2), target_atr: rnd(1.5 + r() * 3.5, 2), trail: r() < 0.5, size_pct: rnd(0.05 + r() * 0.1, 3), news_conflict: nc, max_hold_h: HOLD_H[tf][Math.floor(r() * 4)] }; }
+function xplGenome(r, tf, id) { // loose by design: lower entry bar, tight stops/targets and short holds (first two ladder rungs) so trades close fast, small notional
+  const tools = {}; for (const n of Object.keys(TOOL_DEFAULTS)) if (r() < 0.65) tools[n] = Object.assign({}, TOOL_DEFAULTS[n]);
+  const names = Object.keys(TOOL_DEFAULTS); while (Object.keys(tools).length < XPL_MIN_AGREE) { const n = names[Math.floor(r() * names.length)]; if (!tools[n]) tools[n] = Object.assign({}, TOOL_DEFAULTS[n]); }
+  const L = HOLD_H[tf] || HOLD_H["5m"]; const st2 = rnd(0.8 + r() * 0.9, 2); // stop first, then a target strictly above it: a reversed risk/reward is never spawned
+  return { id, gen: 0, source: "explorer", tf, tools, entry_min: rnd(0.8 + r() * 1.0, 2), stop_atr: st2, target_atr: rnd(st2 + 0.3 + r() * 1.2, 2), trail: r() < 0.4, size_pct: rnd(0.02 + r() * 0.02, 3), news_conflict: 0.8, max_hold_h: L[Math.floor(r() * 2)], born: 0 }; }
+function parseStudy(text) { try { const s = String(text || ""); const a = s.indexOf("{"), b = s.lastIndexOf("}"); if (a < 0 || b <= a) return { note_ar: "", hypotheses: [] }; const j = JSON.parse(s.slice(a, b + 1)); const hs = Array.isArray(j.hypotheses) ? j.hypotheses.filter(h => h && typeof h === "object" && h.tools && typeof h.tools === "object") : []; return { note_ar: String(j.note_ar || "").slice(0, 500), hypotheses: hs.slice(0, 2) }; } catch (e) { return { note_ar: "", hypotheses: [] }; } }
+function xplLlmGenome(seed, tf, id) { try { const tools = {}; for (const [n, p] of Object.entries(seed.tools || {})) { if (!TOOL_DEFAULTS[n] || typeof p !== "object" || !p) continue; const cl = Object.assign({}, TOOL_DEFAULTS[n]); for (const [k, v] of Object.entries(p)) if (k in cl && typeof cl[k] === "number" && typeof v === "number") { const b = PARAM_BOUNDS[k]; cl[k] = b ? Math.min(b[1], Math.max(b[0], v)) : v; } tools[n] = cl; }
+  if (Object.keys(tools).length < XPL_MIN_AGREE) return null; const clamp = (v, lo, hi, d) => (typeof v === "number" && isFinite(v)) ? rnd(Math.min(hi, Math.max(lo, v)), 3) : d;
+  const L = HOLD_H[tf] || HOLD_H["5m"]; const mh = +seed.max_hold_h; const ok = L.slice(0, 2).includes(mh);
+  const stp = clamp(seed.stop_atr, 0.8, 3, 1.2); let tgt = clamp(seed.target_atr, 1, 4, 1.8); if (!(tgt > stp)) tgt = rnd(Math.min(4, stp + 0.5), 2); // never accept a reversed risk/reward
+  return { id, gen: 0, source: "study", tf, tools, entry_min: clamp(seed.entry_min, 0.8, 2.5, 1.2), stop_atr: stp, target_atr: tgt, trail: !!seed.trail, size_pct: clamp(seed.size_pct, 0.02, 0.05, 0.03), news_conflict: 0.8, max_hold_h: ok ? mh : L[0], born: 0 }; } catch (e) { return null; } }
+function xplSummary(x) { if (!x || !x.pool) return null; const per = x.pool.map(g => { const a = (x.accts || {})[g.id] || { balance: 0, positions: [], closed: [] }; const w = a.closed.filter(t => t.pnl > 0).length; return { id: g.id, tf: g.tf, entry_min: g.entry_min, stop_atr: g.stop_atr, target_atr: g.target_atr, size_pct: g.size_pct, max_hold_h: holdH(g), balance: rnd(a.balance, 2), open: a.positions.length, trades: a.closed.length, wins: w, winrate: a.closed.length ? rnd(w / a.closed.length * 100, 1) : 0, net_pct: rnd(a.closed.reduce((q, t) => q + t.pnl_pct, 0), 2) }; });
+  return { tf: x.tf, note: "paper exploration track: separate from champions/fallback and GO-LIVE metrics; graduates enter evolution training with a fresh account", pool: per, opened_total: x.opened || 0, closed_total: x.closed || 0, last_cycle: x.last_cycle ? iso(x.last_cycle) : null, cycles: (x.log || []).length, last_log: (x.log || []).slice(-3) }; }
 // stop-too-tight: >=10 stopped trades with a 6h+ post-exit mark-out and >=60% of them were back in the trade direction (vs entry) at the horizon: direction right, stop too tight
 function stopTight(gs) { return !!gs && gs.stops >= 10 && gs.hit / gs.stops >= 0.6; }
 function widenStop(g, id) { const c = JSON.parse(JSON.stringify(g)); c.id = id; c.gen = (g.gen || 0) + 1; c.source = "mutation"; delete c.variant; delete c.base; c.stop_atr = Math.min(GBOUNDS.stop_atr[1], rnd(g.stop_atr * 1.3, 2)); c.changes = ["stop_atr " + g.stop_atr + "→" + c.stop_atr + " (الاتجاه صح والوقف ضيق)"]; return c; }
@@ -433,6 +459,77 @@ export class Bot {
     for (const [n, why] of offNow) { st.plugin_off.push(n); PLUGIN_OFF.add(n); events.push("إيقاف أداة " + n + ": " + why); st.change_log.push({ ts: nowIso, type: "plugin_off", note: n + ": " + why }); }
     st.change_log.push({ ts: nowIso, type: "evolution", events }); st.change_log = st.change_log.slice(-100); st.promotions = st.promotions.slice(-50); out.evolved = events.length;
   }
+  // ---- exploration track: loose-genome paper pool (see XPL_* constants). Entries use a lowered agreement bar (2 tools), a looser cost floor (2.5x round-trip) and skip the news-mood veto; hard news blocks and event pre/pause windows still apply. Trades live only in st.xpl, never in champion accounts, shadows, guard or GO-LIVE metrics.
+  async xplStep(st, sh, market, qs, now, nowIso, cache, kfn, canFetch, syms, evs, open, fx, out) {
+    const tf = fx ? "15m" : "5m";
+    if (!st.xpl || st.xpl.tf !== tf) st.xpl = { tf, pool: [], accts: {}, lc: {}, log: [], last_cycle: 0, opened: 0, closed: 0 };
+    const x = st.xpl; const r = mkRng("xpl" + market + Math.floor(now / 3600000));
+    while (x.pool.length < XPL_POOL_N) { const id = "xg-" + Math.floor(now / 1000).toString(36) + "-" + x.pool.length + Math.floor(r() * 100); const g = xplGenome(r, tf, id); g.born = now; x.pool.push(g); x.accts[id] = { balance: XPL_BALANCE, positions: [], closed: [] }; st.dirty = true; }
+    if (open) for (const g of x.pool) { const a = x.accts[g.id]; if (!a || !a.positions.length) continue; const fkx = { accounts: { [tf]: a }, dirty: false }; const cl = watch(fkx, qs, now, nowIso); if (cl.length) { x.closed += cl.length; st.dirty = true; for (const c of cl) { c.genome = g.id; st.decisions.push({ ts: nowIso, kind: "exit", market, tf, symbol: c.symbol, side: c.side, role: "explorer", genome: g.id, reason: c.reason, pnl: c.pnl, why: "استكشاف: خروج " + c.reason + " — الصافي " + c.pnl + "$" }); } } }
+    if (open && x.pool.length) {
+      const g = x.pool[(st.meta.ticks || 0) % x.pool.length]; const a = x.accts[g.id]; const cur = Math.floor(now / TF_MS[tf]) * TF_MS[tf]; const lc = x.lc[g.id] = x.lc[g.id] || {};
+      if (lc.__init !== true) { for (const sym of syms) lc[sym] = cur; lc.__init = true; st.dirty = true; } // first tick only marks candles: never mass-enter on old bars
+      else { let xf = 0; const ftf = FILTER_TF[tf];
+        for (const sym of syms) { if (lc[sym] === cur) continue; lc[sym] = cur;
+          if (a.positions.length >= XPL_MAX_POS || a.positions.some(p => p.symbol === sym)) continue;
+          if (newsBlocked(st, sym, now)) continue;
+          const need = [sym + tf].concat(ftf === "self" ? [] : [sym + ftf]).filter(k => !cache[k]);
+          if (need.length && (xf + need.length > XPL_FETCH_CAP || !canFetch(need.length))) continue;
+          let kl, fkl; try { xf += need.length; kl = cache[sym + tf] || (cache[sym + tf] = await kfn(sym, tf)); fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await kfn(sym, ftf))); } catch (e) { continue; }
+          if (kl.length < 60) continue;
+          const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood, XPL_MIN_AGREE); if (side === null) continue;
+          const q = qs[sym]; if (!q || q.stale) continue; const atr = curAtr(kl);
+          if (g.target_atr * atr / q.mid < XPL_COST_MULT * roundTripCost(market, sym, side, q)) continue; // loose cost floor: 2.5x (champions demand 4x, 8x on fast bars)
+          const es = eventState(evs, market, sym, now, side, atr / q.mid); if (es && (es.st === "pre" || es.st === "pause")) continue; // hard safety windows still apply
+          const grp = corrGroup(market, sym, side); let usedN = 0; for (const p of a.positions) if (corrGroup(market, p.symbol, p.side) === grp) usedN++; if (usedN >= XPL_CORR_CAP) continue;
+          const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
+          const fill = entryFillM(market, sym, side, q);
+          a.positions.push({ genome: g.id, id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold_h: holdH(g), max_hold: holdCandles(holdH(g), tf), tools: agreeing, fee: fx ? 0 : FEE, market });
+          x.opened++; st.dirty = true; out.xpl_opened = (out.xpl_opened || 0) + 1;
+          st.decisions.push({ ts: nowIso, kind: "entry", market, tf, symbol: sym, side, role: "explorer", genome: g.id, score, entry_min: g.entry_min, agreeing, price_mid: rnd(q.mid, 8), entry_fill: rnd(fill, 8), qty_usd: qty, why: "استكشاف: إشارة " + (side === 1 ? "شراء" : "بيع") + " بقوة " + Math.abs(score) + " (حد مخفف " + g.entry_min + "، " + agreeing.length + " أدوات)" }); st.decisions = st.decisions.slice(-200);
+        }
+      }
+    }
+    if (now - (x.last_cycle || 0) < XPL_CYCLE_MS) return; // feedback cycle every 6h
+    x.last_cycle = now; st.dirty = true;
+    const scores = x.pool.map(g => { const tr = (x.accts[g.id] || { closed: [] }).closed; const net = tr.reduce((q, t) => q + t.pnl_pct, 0); return { g, n: tr.length, net: rnd(net, 2), f: fitness(tr) }; });
+    const promoted = [], retired = []; let didPromote = false;
+    for (const s of scores) {
+      if (!didPromote && s.n >= XPL_PROMOTE_N && s.net > 0 && s.f > 0 && sh && st.accounts[s.g.tf]) {
+        const nid = "xp-" + Math.floor(now / 1000).toString(36) + "-" + promoted.length;
+        const ng = JSON.parse(JSON.stringify(s.g)); ng.id = nid; ng.source = "explorer"; ng.gen = 0; ng.born = now; delete ng.xpl_grad;
+        st.gpop.push(ng); st.pop = (st.pop || []).concat([ng]);
+        sh[nid] = { id: nid, tf: ng.tf, g: ng, retired: false, lc: null, acct: { balance: 1000, positions: [], closed: [] }, dirty: true }; // fresh training account: explorer history never mixes in; the >=30 forward-trades rule, the random baseline and the gates decide any champion promotion
+        promoted.push(s.g.id + "→" + nid); didPromote = true; s.grad = true;
+      } else if ((s.n >= XPL_PROMOTE_N && s.net < 0) || (s.n < 3 && s.g.born && now - s.g.born >= XPL_TRIAL_MS)) { retired.push(s.g.id + "(" + s.n + " صفقة, " + s.net + "%)"); s.dead = true; }
+    }
+    const gone = new Set(scores.filter(s => s.grad || s.dead).map(s => s.g.id));
+    if (gone.size) { x.pool = x.pool.filter(g => !gone.has(g.id)); for (const gid of gone) { delete x.accts[gid]; delete x.lc[gid]; } }
+    while (x.pool.length < XPL_POOL_N) { const id = "xg-" + Math.floor(now / 1000).toString(36) + "-" + x.pool.length + Math.floor(r() * 100); const g = xplGenome(r, tf, id); g.born = now; x.pool.push(g); x.accts[id] = { balance: XPL_BALANCE, positions: [], closed: [] }; }
+    for (const g of x.pool) { const a2 = x.accts[g.id]; if (a2 && a2.closed.length > 60) a2.closed = a2.closed.slice(-60); }
+    const entry = { ts: nowIso, scores: scores.map(s => ({ id: s.g.id, n: s.n, net: s.net, f: rnd(s.f, 2) })), promoted, retired };
+    x.log = (x.log || []).concat([entry]).slice(-30);
+    st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "xpl_cycle", note: "دورة استكشاف: " + scores.length + " جينوم — ترقية للتدريب: " + (promoted.join(", ") || "لا شيء") + " — إعدام: " + (retired.join(", ") || "لا شيء") }]).slice(-100);
+    out.xpl_cycle = entry;
+  }
+  // ---- self-study: one curriculum topic per 6h, free source (Wikipedia) + LLM, hypotheses enter the exploration pool only (user grant 2026-12-01 14:37; scope: paper, free sources, holdout/GO-LIVE integrity; champion rules and risk limits unchanged) ----
+  async studyStep(st, market, now, nowIso, fx, out) {
+    if (this.noDaily || this.noStudy) return; if (!this.env.AI && !this.llmFn) return; if (!st.xpl || !st.xpl.pool) return;
+    if (now - ((st.meta || {}).study_at || 0) < STUDY_EVERY_MS) return;
+    st.meta.study_at = now; st.dirty = true;
+    const tf = fx ? "15m" : "5m"; const idx = (st.meta.study_i || 0) % STUDY_TOPICS.length; st.meta.study_i = idx + 1; const topic = STUDY_TOPICS[idx];
+    let excerpt = "";
+    try { const api = "https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&redirects=1&titles=" + encodeURIComponent(topic.u.split("/wiki/")[1]); const rr = await fetch(api, { headers: { "user-agent": "evo-cfbot-study/1.0 (paper-trading research)" } }); const j = await rr.json(); const pages = (j.query || {}).pages || {}; for (const k of Object.keys(pages)) excerpt = String(pages[k].extract || "").slice(0, 2500); } catch (e) { out.study_fetch = String(e).slice(0, 80); }
+    const stats = {}; for (const [tf2, a] of Object.entries(st.accounts || {})) { const cl = a.closed || []; const w = cl.filter(t => t.pnl > 0).length; stats[tf2] = { n: cl.length, winrate: cl.length ? rnd(w / cl.length * 100, 1) : 0, net_pct: rnd(cl.reduce((q, t) => q + t.pnl_pct, 0), 2) }; }
+    const xlast = ((st.xpl.log || []).slice(-1)[0]) || null;
+    const prompt = "You are the research student of a PAPER-trading evolution bot (market: " + market + ", bars: " + tf + "). Study topic: " + topic.t + ". Free-source excerpt (Wikipedia):\n" + (excerpt || "(fetch failed; rely on established trading literature)") + "\nCurrent live stats per timeframe: " + JSON.stringify(stats) + "\nLast exploration cycle: " + JSON.stringify(xlast) + "\nExtract 1-2 TESTABLE ideas from the studied principle that fit this bot's tools (ema_trend, rsi, macd, bollinger, stoch, adx, obv, roc). Reply with STRICT JSON only: {\"note_ar\":\"2-4 sentences Egyptian Arabic: what was studied, the idea it gives, why it might help here\",\"hypotheses\":[up to 2 of {\"tools\":{\"<tool>\":{\"<param>\":number}},\"entry_min\":1.2,\"stop_atr\":1.2,\"target_atr\":1.8,\"size_pct\":0.03,\"max_hold_h\":" + (fx ? 12 : 4) + "}]. Only hypotheses grounded in the studied principle; empty list if nothing testable. Never promise profits.";
+    let note = ""; const added = [];
+    try { const r2 = await (this.llmFn || llmChat)(this.env, prompt, 700, "fast"); const pj = parseStudy(r2.text); note = pj.note_ar;
+      for (const h of pj.hypotheses) { const g = xplLlmGenome(h, tf, "xs-" + Math.floor(now / 1000).toString(36) + "-" + added.length); if (!g) continue; g.born = now; st.xpl.pool.push(g); st.xpl.accts[g.id] = { balance: XPL_BALANCE, positions: [], closed: [] }; added.push(g.id); } } catch (e) { out.study_err = String(e).slice(0, 100); }
+    st.meta.study = { at: nowIso, topic: topic.t, source: topic.u, fetched: excerpt.length, note: String(note || "").slice(0, 500), injected: added };
+    if (note || added.length) st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "study", note: "دراسة \"" + topic.t + "\" — " + (added.length ? "فرضيات دخلت الاستكشاف: " + added.join(", ") : "بدون فرضيات قابلة للاختبار") + (note ? " — " + String(note).slice(0, 200) : "") }]).slice(-100);
+    out.study = { topic: topic.t, fetched: excerpt.length, injected: added };
+  }
   // ---- training (shadow) accounts: every non-champion genome trades its own paper account, kept apart from the real-trading state ----
   async loadSh(market) {
     this.sh = this.sh || {}; if (this.sh[market]) return this.sh[market];
@@ -457,7 +554,7 @@ export class Bot {
   async gz(text) { return await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer(); }
   async gunz(buf) { return await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).text(); }
   snapSummary(obj0) { const obj = {}; for (const k of Object.keys(obj0)) if (k !== "snap_status" && k !== "snap_at") obj[k] = obj0[k]; const g = k => obj[k]; const sm = { keys: Object.keys(obj).length, markets: {} }; for (const mk of ["crypto", "forex"]) { const st = g("st:" + mk); if (!st) continue; let closed = 0, wins = 0, open = 0; for (const a of Object.values(st.accounts || {})) { closed += (a.closed || []).length; wins += (a.closed || []).filter(t => t.pnl > 0).length; open += (a.positions || []).length; }
-      sm.markets[mk] = { closed, wins, losses: closed - wins, open, genomes: (st.gpop || []).length, blocks: Object.keys((st.news || {}).blocks || {}).length, change_log: (st.change_log || []).length, balance: rnd(Object.values(st.accounts || {}).reduce((x, a) => x + a.balance, 0), 2), shadows: Object.keys(obj).filter(k => k.startsWith("sh:" + mk + ":")).length }; }
+      sm.markets[mk] = { closed, wins, losses: closed - wins, open, genomes: (st.gpop || []).length, blocks: Object.keys((st.news || {}).blocks || {}).length, change_log: (st.change_log || []).length, balance: rnd(Object.values(st.accounts || {}).reduce((x, a) => x + a.balance, 0), 2), shadows: Object.keys(obj).filter(k => k.startsWith("sh:" + mk + ":")).length }; if (st.xpl && st.xpl.pool) sm.markets[mk].explorer = { pool: st.xpl.pool.length, opened: st.xpl.opened || 0, closed: st.xpl.closed || 0 }; }
     const mem = g("tgmem") || {}; sm.telegram = { log: (mem.log || []).length, notes: (mem.notes || []).length, summary_chars: (mem.summary || "").length, archive_chunks: Object.keys(obj).filter(k => k.startsWith("tgarch:") && k !== "tgarch:n").length, queue: (g("squeue") || []).length }; return sm; }
   async snapshot(tag) { const kv = this.env.SNAP; if (!kv) return { ok: false, err: "no-kv" }; const now = Date.now(); const all = await this.s.storage.list(); const obj = {}; for (const [k, v] of all) obj[k] = v;
     const json = JSON.stringify(obj); const buf = await this.gz(json); if (buf.byteLength > 24 * 1024 * 1024) return { ok: false, err: "too-big" };
@@ -811,7 +908,7 @@ export class Bot {
       if (fx) { const cq = st.meta.fxq_at && now - st.meta.fxq_at < 600000 && !open ? (await this.s.storage.get("fxq")) : null; if (cq) qs = cq; else { qs = await fxQuotes(syms, now); st.meta.fxq_at = now; await this.s.storage.put("fxq", qs); } }
       else qs = await quotes(syms);
       this.kc = this.kc || {}; const KC = this.kc[market] = this.kc[market] || {};
-      let kf = 0; const KB = 50 - (fx ? syms.length : 1) - 12; const kfn0 = fx ? fxKlines : klines; const kfn = async (sym, tf) => { const cur = Math.floor(now / TF_MS[tf]); const c = KC[sym + tf]; if (c && c.cur === cur) return c.kl; kf++; const kl = await kfn0(sym, tf); KC[sym + tf] = { cur, kl }; return kl; };
+      let kf = 0; const KB = 50 - (fx ? syms.length : 1) - 12; const kfn0 = fx ? fxKlines : klines; const kfn = async (sym, tf) => { const cur = Math.floor(now / TF_MS[tf]); const c = KC[sym + tf]; if (c && c.cur === cur) return c.kl; kf++; const kl = await kfn0(sym, tf); KC[sym + tf] = { cur, kl }; return kl; }; const canFetch = n => kf + n <= KB;
       let tmL = Date.now(); const tmk = (n) => { const t = Date.now(); (out.tm = out.tm || {})[n] = t - tmL; tmL = t; };
       // 1) per-minute watch of own open positions
       const closed = open ? watch(st, qs, now, nowIso) : []; out.closed = closed.map(c => c.tf + ":" + c.symbol + ":" + c.reason);
@@ -918,7 +1015,8 @@ export class Bot {
         tmk("shadow_loop"); try { await this.postExit(st, sh, market, qs, now, nowIso); } catch (e) { out.px_err = String(e).slice(0, 100); } try { await this.randBaseline(st, sh, market, qs, now, nowIso, cache, kfn, syms, open, fx, out); } catch (e) { out.rb_err = String(e).slice(0, 120); }
         try { await this.blockLog(market, st, qs, now, nowIso, blkNew); this.updateAttrib(st); this.tuneWeights(st, now, nowIso); } catch (e) { out.filt_err = String(e).slice(0, 120); }
         tmk("blk_attrib"); if (st.gpop) { try { await this.evolveStep(st, sh, market, now, nowIso, out); } catch (e) { out.evo_err = String(e).slice(0, 160); } }
-        tmk("evolve"); this.evo = (st.change_log || []).slice(-30); this.llm = (st.meta || {}).llm_note || null; this.nextEvo = ((st.meta || {}).evo_at || 0) + EVOLVE_MS;
+        tmk("evolve"); try { await this.xplStep(st, sh, market, qs, now, nowIso, cache, kfn, canFetch, syms, evs, open, fx, out); } catch (e) { out.xpl_err = String(e).slice(0, 140); } tmk("explorer"); try { await this.studyStep(st, market, now, nowIso, fx, out); } catch (e) { out.study_err2 = String(e).slice(0, 120); } tmk("study");
+        this.evo = (st.change_log || []).slice(-30); this.llm = (st.meta || {}).llm_note || null; this.nextEvo = ((st.meta || {}).evo_at || 0) + EVOLVE_MS;
         this.champs = st.follows || {}; this.promos = st.promotions || []; await this.s.storage.put("shdash:" + market, this.buildShDash(sh, qs, now, nowIso, market)); await this.saveSh(sh, market); { const m2 = {}; for (const s2 of Object.values(sh)) if (s2.lc) m2[s2.id] = s2.lc; const str = JSON.stringify(m2); if (str !== lcStr0) await this.s.storage.put("shlc:" + market, m2); }
       } catch (e) { out.sh_err = String(e).slice(0, 160); }
       if (market === "crypto") { try { const an = await this.s.storage.get("audit_note"); if (an && an.corrections) { st.change_log = (st.change_log || []).concat([{ ts: an.ts || nowIso, type: "self_audit", note: "مراجعة ذاتية: صححت " + an.corrections + " معلومة قديمة في ذاكرة البوت وسجلتها مع الدليل" }]).slice(-100); st.dirty = true; out.self_audit = an; await this.s.storage.delete("audit_note"); } } catch (e) { out.audit_err = String(e).slice(0, 80); } } // the audit itself (LLM) runs outside the tick: /auditrun
@@ -974,7 +1072,7 @@ export class Bot {
     if (u.pathname === "/last") return Response.json(await this.s.storage.get("last:" + market) || {});
     const st = await this.s.storage.get("st:" + market);
     if (!st) return Response.json({ missing: true }, { status: 404 });
-    return Response.json({ version: st.version, market, started: st.started, accounts: st.accounts, follows: st.follows, champions: st.follows, population: Object.values(st.genomes || {}), gpop: (st.gpop || []).filter(x => !x.retired), fallback: st.meta.fallback || {}, decisions_all: undefined, meta: { runs: st.meta.ticks, ticks: st.meta.ticks, errors: st.meta.errors, last_error: st.meta.last_error, last_run: st.meta.last_run }, decisions: st.decisions.slice(-120) });
+    return Response.json({ version: st.version, market, started: st.started, accounts: st.accounts, follows: st.follows, champions: st.follows, population: Object.values(st.genomes || {}), gpop: (st.gpop || []).filter(x => !x.retired), fallback: st.meta.fallback || {}, decisions_all: undefined, meta: { runs: st.meta.ticks, ticks: st.meta.ticks, errors: st.meta.errors, last_error: st.meta.last_error, last_run: st.meta.last_run }, decisions: st.decisions.slice(-120), explorer: xplSummary(st.xpl) });
   }
 }
 
@@ -1003,7 +1101,7 @@ function evidenceSearch(query, src) { const q = new Set(evTokens(query)); if (!q
   for (const n of String(src.symbols || "").split(",")) if (n) add("code symbol", n);
   for (const [k, v] of Object.entries(src.flags || {})) add("live flag", k, " = " + JSON.stringify(v).slice(0, 200));
   return rows.sort((a, b) => b.sc - a.sc).slice(0, 14).map(r => r.line); }
-const FEATURES = ["risk guard (daily loss, consecutive losses with cooldown, drawdown) with pause/resume and close via evo-control", "LLM news/market assessor every 10 min per market: block/lift per symbol or market-wide, forced close only for risk=high; blocks have no timer, lifted only by LLM", "RSS news feeds and headlines", "/alerts feed", "Telegram: push alerts, free chat with live state, command channel (plan then نفذ), voice-to-text, persistent memory/search, proactive suggestions", "self-development: plugin pipeline (static+behavior gate, tests, walk-forward edge test with costs, safe deploy with rollback), library pinning support", "multi-timeframe paper accounts, shadow genomes and genetic selection, champion promotion", "dashboard (Cairo time) with summary, guard, blocks", "LLM chain gemini then groq then openrouter then workers-ai with daily cap", "daily report", "news as a balance factor vs the technical signal: per-symbol LLM mood, veto on conflict, rank boost on agreement, exit on strong repeated conflict", "news source and type learning from measured price moves after 60 min, minimum-sample shrinkage, cross-source corroboration, age decay", "scheduled high-impact events calendar (pause before, wait for direction after), market leader mood (BTC / USD), correlated-entries cap, activity floor so filters never freeze trading, counterfactual log of blocked entries", "post-trade attribution of entry factors with bounded daily weight tuning", "hourly KV state snapshots, restore, and a daily private GitHub backup", "daily LLM review inside the Worker"];
+const FEATURES = ["risk guard (daily loss, consecutive losses with cooldown, drawdown) with pause/resume and close via evo-control", "LLM news/market assessor every 10 min per market: block/lift per symbol or market-wide, forced close only for risk=high; blocks have no timer, lifted only by LLM", "RSS news feeds and headlines", "/alerts feed", "Telegram: push alerts, free chat with live state, command channel (plan then نفذ), voice-to-text, persistent memory/search, proactive suggestions", "self-development: plugin pipeline (static+behavior gate, tests, walk-forward edge test with costs, safe deploy with rollback), library pinning support", "multi-timeframe paper accounts, shadow genomes and genetic selection, champion promotion", "exploration track: loose-threshold paper pool on fast bars with small notional, a 6h feedback cycle graduates proven genomes into evolution training and retires losers, fully separate from champions and GO-LIVE metrics", "dashboard (Cairo time) with summary, guard, blocks", "LLM chain gemini then groq then openrouter then workers-ai with daily cap", "daily report", "news as a balance factor vs the technical signal: per-symbol LLM mood, veto on conflict, rank boost on agreement, exit on strong repeated conflict", "news source and type learning from measured price moves after 60 min, minimum-sample shrinkage, cross-source corroboration, age decay", "scheduled high-impact events calendar (pause before, wait for direction after), market leader mood (BTC / USD), correlated-entries cap, activity floor so filters never freeze trading, counterfactual log of blocked entries", "post-trade attribution of entry factors with bounded daily weight tuning", "hourly KV state snapshots, restore, and a daily private GitHub backup", "daily LLM review inside the Worker"];
 const CHANGE_RE = /(ضيف|اضف|أضف|عدل|عدّل|غير|غيّر|خلي|خلّي|زود|قلل|اعمل|اعملي|ابني|ابقى|اصلح|صلح|حسن|فعل|شغل|وقف|add|change|fix|build|make|enable|disable)/i;
 const TG_KINDS = new Set(["promotion", "control"]);
 // Voice -> text via Groq Whisper (free tier). Voice never counts as an approval; "نفذ" must be typed.

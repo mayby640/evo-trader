@@ -100,6 +100,9 @@ globalThis.fetch=async(u,o)=>{ calls.push(String(u)); if(String(u).includes("gro
 let c=await llmChat({GROQ_API_KEY:"k",GEMINI_API_KEY:"g"},"p",50); assert.equal(c.provider,"groq"); assert(!calls.some(x=>x.includes("openrouter"))); assert(calls[0].includes("googleapis"));
 calls.length=0; c=await llmChat({},"p",50).catch(e=>e); assert(String(c).includes("all providers failed")); assert.equal(calls.length,0);
 c=await llmChat({AI:{run:async()=>({response:"hi"})}},"p",50); assert.equal(c.provider,"workers-ai");
+calls.length=0; c=await llmChat({GROQ_API_KEY:"k",GEMINI_API_KEY:"g"},"p",50,"chat","gemini"); assert.equal(c.provider,"groq"); assert(calls[0].includes("googleapis")); // manual choice tried first, normal chain still catches the failure
+calls.length=0; c=await llmChat({GROQ_API_KEY:"k",GEMINI_API_KEY:"g"},"p",50,"chat","groq"); assert.equal(c.provider,"groq"); assert(calls[0].includes("groq")); // manual choice honored
+calls.length=0; c=await llmChat({GROQ_API_KEY:"k",GEMINI_API_KEY:"g"},"p",50,"chat","nosuch"); assert.equal(c.provider,"groq"); assert(calls[0].includes("googleapis")); // unknown choice ignored, normal chain
 console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
 
 // telegram notifier: pairing with a code, alerts pushed once, token never stored
@@ -120,7 +123,12 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
   globalThis.__CHANGELOG=[{h:"abc1234",d:"2026-11-29",s:"test feature shipped"}];
   globalThis.__CHANGELOG=[{h:"abc1234",d:"2026-11-29",s:"test feature shipped"}];
   await hook("قولي اخر الاخبار"); assert.equal(sent.length,1); assert.equal(sent[0].body.text,"الوضع هادي"); assert(seenP[0].includes("abc1234 2026-11-29 test feature shipped")&&seenP[0].includes("lookup")&&seenP[0].includes("SELF-AUDIT")&&seenP[0].includes("unverified")); assert(seenP[0].includes("abc1234 2026-11-29 test feature shipped")&&seenP[0].includes("intent")&&seenP[0].includes("SELF-CHECK")&&seenP[0].includes("VERIFIED FACTS")); assert(seenP[0].includes("STATE:")&&seenP[0].includes("PAPER")&&seenP[0].includes("OWNER MESSAGE: قولي اخر الاخبار"));
-  await hook("/random"); assert.equal(seenP.length,1); globalThis.fetch=rf2;
+  await hook("/random"); assert.equal(seenP.length,1);
+  // manual model choice: set / status / reset, stored on the tg record, never reaches the LLM
+  sent.length=0; const llm0=seenP.length; await hook("استخدم groq"); assert.equal(sent.length,1); assert(sent[0].body.text.includes("groq")); assert.equal(store2.get("tg").model,"groq"); assert.equal(seenP.length,llm0);
+  sent.length=0; await hook("النموذج"); assert(sent[0].body.text.includes("groq")&&sent[0].body.text.includes("تلقائي")===false||sent[0].body.text.includes("groq")); assert(sent[0].body.text.includes("النموذج الحالي"));
+  sent.length=0; await hook("تلقائي"); assert(!store2.get("tg").model); assert(sent[0].body.text.includes("التلقائي"));
+  globalThis.fetch=rf2;
   { const seq=[{intent:"lookup",lookup:"champion promotion"},{intent:"answer",text_ar:"اتعملت 9c4eaf9 يوم 2026-11-28"}]; const prompts=[]; const rf3=globalThis.fetch; globalThis.fetch=async(u,o)=>{ if(String(u).includes("sendChatAction")) return new Response("{}",{status:200}); if(String(u).startsWith("https://api.telegram.org/")){ sent.push({body:JSON.parse(o.body)}); return new Response("{}",{status:200}); } if(isLLM(u)){ prompts.push(JSON.parse(o.body).messages[0].content); return new Response(JSON.stringify({choices:[{message:{content:JSON.stringify(seq[Math.min(prompts.length-1,1)])}}]}),{status:200}); } return rf3(u,o); };
     globalThis.__CHANGELOG=[{h:"9c4eaf9",d:"2026-11-28",s:"genome-tagged trades own-trade champion fitness, 30-trade promotion"}]; sent.length=0; await hook("هل حد 30 للترقية اتنفذ؟"); assert.equal(prompts.length,2,"lookup then answer"); assert(prompts[1].includes("EVIDENCE for lookup #1")&&prompts[1].includes("commit 9c4eaf9 2026-11-28")); assert(sent[sent.length-1].body.text.includes("9c4eaf9")); globalThis.fetch=rf3; delete globalThis.__CHANGELOG; }
   // suggestions: sent to the paired chat, rate limited (2h gap, 3/day, same key once per 24h)

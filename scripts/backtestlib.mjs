@@ -37,7 +37,7 @@ export function makeEngine(M, data) { // data: { tf: { SYMBOL: [{t,o,h,l,c,v}] }
       if (Object.keys(open).length >= 4) continue;
       for (const sym of syms) { if (open[sym] || Object.keys(open).length >= 4) continue; const side = entries[sym][i + off[sym]]; if (!side) continue; const nb = data[tf][sym][i + 1 + off[sym]]; if (!nb) continue; const at = atrAt(tf, sym, i + off[sym]); if (!(at > 0)) continue;
         const entry = M.entryFill(side, { mid: nb.o }); const stop = entry - side * g.stop_atr * at, tp = entry + side * g.target_atr * at;
-        if (gate) { const cost = M.roundTripCost("crypto", sym, side, { mid: nb.o }); if (g.target_atr * at / nb.o < mult * cost) continue; }
+        if (gate) { const cost = M.roundTripCost("crypto", sym, side, { mid: nb.o }); if (g.target_atr * at / nb.o < (M.costMult ? M.costMult(tf, mult) : mult) * cost) continue; }
         open[sym] = { side, entry, stop, tp, best: entry, held: 0, entryT: nb.t - 1 }; } // the entry candle is checked too (stop/target can hit inside it, after the open)
     }
     return trades;

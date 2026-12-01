@@ -95,21 +95,42 @@ console.log("HOLD+QUEUE OK");
 { const stp=()=>store.get("st:crypto"); const shp=b.sh.crypto;
   const x=stp(); const tf="1d"; const pool=x.gpop.filter(g=>g.tf===tf).slice(0,5); assert(pool.length>=5,"need 5 1d genomes for the prune test");
   const [champG, loser, winner, idleFew, liveSome]=pool.map(g=>g.id);
+  const rare=(x.gpop.filter(g=>g.tf===tf)[5]||{}).id;
   x.follows[tf]=champG; store.set("st:crypto",x);
   const bg=store.get("btgate"); bg.gate.market="crypto"; bg.gate.genomes=bg.gate.genomes||{};
   bg.gate.genomes[champG]={verdict:"fail",tf,dev:{n:50,mean:-1.2},holdout_n:40,p:0.9};   // champion: even a proven loser is NOT pruned (demote/fallback owns champions)
-  bg.gate.genomes[loser]={verdict:"fail",tf,dev:{n:40,mean:-0.5},holdout_n:30,p:0.8};     // proven on dev -> prune
+  bg.gate.genomes[loser]={verdict:"fail",tf,dev:{n:40,mean:-0.5},holdout_n:30,p:0.8};     // dev loser but ACTIVE historically -> KEPT (inactivity-only pruning since 2026-12-01: dev performance kills regime-shift winners)
   bg.gate.genomes[winner]={verdict:"weak",tf,dev:{n:40,mean:0.8},holdout_n:25,p:0.2};      // positive on dev -> keep
-  bg.gate.genomes[idleFew]={verdict:"unknown",tf,dev:{n:10,mean:0.3},holdout_n:5,p:null};  // barely trades historically and not live -> prune
-  bg.gate.genomes[liveSome]={verdict:"unknown",tf,dev:{n:10,mean:-0.2},holdout_n:5,p:null};// small history but trading live -> keep
+  bg.gate.genomes[idleFew]={verdict:"unknown",tf,dev:{n:0,mean:null},holdout_n:0,p:null};    // total silence everywhere -> prune, but only past the 14-day patience window
+  bg.gate.genomes[liveSome]={verdict:"unknown",tf,dev:{n:0,mean:null},holdout_n:0,p:null};   // silent historically but trading live -> keep
   store.set("btgate",bg);
   if(shp[liveSome]){ shp[liveSome].acct.closed=[{pnl:1,pnl_pct:1},{pnl:1,pnl_pct:1},{pnl:1,pnl_pct:1}]; shp[liveSome].dirty=true; }
+  if(rare){ bg.gate.genomes[rare]={verdict:"unknown",tf,dev:{n:2,mean:0.1},holdout_n:1,p:null}; const rz=x.gpop.find(g=>g.id===rare); if(rz) rz.born=Date.now()-30*86400000; }
+  const iz0=x.gpop.find(g=>g.id===idleFew); if(iz0) iz0.born=Date.now();
+  store.set("btgate",bg); store.set("st:crypto",x);
   store.set("ctl:crypto",[{action:"prune",at:new Date().toISOString()}]);
-  await b.tick("crypto"); const y=stp(); const ids=y.gpop.map(g=>g.id);
-  assert(!ids.includes(loser),"dev loser pruned"); assert(!ids.includes(idleFew),"historically idle + live idle pruned");
+  await b.tick("crypto"); let y=stp(); let ids=y.gpop.map(g=>g.id);
+  assert(ids.includes(idleFew),"inside the 14-day patience window: even total silence is kept");
+  { const z2=stp(); const iz=z2.gpop.find(g=>g.id===idleFew); if(iz){ iz.born=Date.now()-20*86400000; store.set("st:crypto",z2); } store.set("ctl:crypto",[{action:"prune",at:new Date().toISOString()}]); await b.tick("crypto"); y=stp(); ids=y.gpop.map(g=>g.id); }
+  assert(ids.includes(loser),"active history kept (even losing): performance retires via the live 30-trade cull"); assert(!ids.includes(idleFew),"total silence + 14 days old: pruned");
+  if(rare) assert(ids.includes(rare),"rare-signal genome (2 dev + 1 holdout trades, 30d old) is never pruned");
   assert(ids.includes(winner)&&ids.includes(liveSome),"winner and live-active kept");
   assert(ids.includes(champG)&&y.follows[tf]===champG,"champion never pruned");
-  assert(y.meta.prune&&y.meta.prune.pruned===2&&y.meta.prune.by[tf]===2,"prune record: 2 pruned on 1d");
-  assert((shp[loser]||{}).retired===true,"pruned shadow retired");
+  assert(y.meta.prune&&y.meta.prune.pruned===1&&y.meta.prune.by[tf]===1,"prune record: 1 pruned on 1d");
+  assert((shp[idleFew]||{}).retired===true,"pruned shadow retired");
   // unjudged genomes (no gate record) are kept: every 1d member without a fabricated record survived
   console.log("PRUNE OK", JSON.stringify(y.meta.prune)); }
+
+// --- restore: listed ids come back from their retired shadows (full genome defs), retire_ids re-retire
+{ const stp=()=>store.get("st:crypto"); const shp=b.sh.crypto;
+  const x=stp(); const tf2="1h"; const chids=new Set(Object.values(x.follows||{})); const cand=x.gpop.filter(g=>g.tf===tf2&&shp[g.id]&&!chids.has(g.id)).slice(0,2).map(g=>g.id);
+  const [rid, did]=cand;
+  x.gpop=x.gpop.filter(g=>g.id!==rid); store.set("st:crypto",x);            // rid already out (restore target); did still in (retire target)
+  if(shp[rid]){ shp[rid].retired=true; shp[rid].dirty=true; }
+  store.set("restoredoc",{at:Date.now(),json:{crypto:{restore_ids:[rid,"ghost-id"],retire_ids:[did]}}});
+  store.set("ctl:crypto",[{action:"restore",at:new Date().toISOString()}]);
+  await b.tick("crypto"); const y=stp(); const yids=y.gpop.map(g=>g.id);
+  assert(yids.includes(rid),"listed id restored to gpop"); assert(shp[rid]&&shp[rid].retired===false,"restored shadow active");
+  assert(!yids.includes(did),"retire_ids stay out"); assert(!yids.includes("ghost-id"),"unknown id skipped");
+  assert(y.meta.restore&&y.meta.restore.restored===1&&y.meta.restore.reRetired===1,"restore record");
+  console.log("RESTORE OK", JSON.stringify(y.meta.restore)); }

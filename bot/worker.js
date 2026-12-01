@@ -6,7 +6,7 @@ const SEED_SHA = "43ca3c790cabec8d29bfc7e139d3357a25b603a1";
 const GENOME_URL = m => `https://raw.githubusercontent.com/mayby640/evo-trader/v1-archive/variants/v3/state/${m}/state.json`;
 const SEED_URL = m => `https://raw.githubusercontent.com/mayby640/evo-trader/${SEED_SHA}/variants/v3/state/${m}/state.json`;
 const BIN = "https://api.binance.us";
-const CRYPTO_SYMBOLS = ["BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","AVAXUSDT","LINKUSDT","TRXUSDT","DOTUSDT","LTCUSDT","NEARUSDT","UNIUSDT","ATOMUSDT","SUIUSDT"];
+const CRYPTO_SYMBOLS = ["BTCUSDT","ETHUSDT","BNBUSDT","SOLUSDT","XRPUSDT","DOGEUSDT","ADAUSDT","AVAXUSDT","LINKUSDT","TRXUSDT","DOTUSDT","LTCUSDT","NEARUSDT","UNIUSDT","ATOMUSDT","SUIUSDT","ETCUSDT","HBARUSDT","FILUSDT","INJUSDT","OPUSDT","APTUSDT"];
 const TF_MS = {"5m":300000,"15m":900000,"1h":3600000,"4h":14400000,"1d":86400000};
 const FILTER_TF = {"5m":"15m","15m":"1h","1h":"4h","4h":"1d","1d":"self"};
 const TF_ORDER = ["1d","4h","1h","15m","5m"];
@@ -116,9 +116,9 @@ function moodOf(st, sym, now) { const m = st && st.news && st.news.mood && st.ne
 function curAtr(kl, p = 14) { const a = last(atr(kl.map(k => k.h), kl.map(k => k.l), kl.map(k => k.c), p)); return a || kl[kl.length - 1].c * 0.01; }
 
 // ---------- forex constants (port of bot/costs.py) ----------
-const FOREX_SYMBOLS = ["EURUSD=X","GBPUSD=X","USDJPY=X","AUDUSD=X","USDCAD=X","USDCHF=X","NZDUSD=X","EURGBP=X"];
-const FX_SPREAD = {"EURUSD=X":0.8,"GBPUSD=X":1.2,"USDJPY=X":0.8,"AUDUSD=X":1.0,"USDCAD=X":1.4,"USDCHF=X":1.4,"NZDUSD=X":1.6,"EURGBP=X":1.6};
-const FX_SWAP = {"EURUSD=X":[-0.55,-0.15],"GBPUSD=X":[-0.45,-0.25],"USDJPY=X":[-0.35,-0.55],"AUDUSD=X":[-0.35,-0.25],"USDCAD=X":[-0.25,-0.45],"USDCHF=X":[0.10,-0.65],"NZDUSD=X":[-0.25,-0.35],"EURGBP=X":[-0.35,-0.25]};
+const FOREX_SYMBOLS = ["EURUSD=X","GBPUSD=X","USDJPY=X","AUDUSD=X","USDCAD=X","USDCHF=X","NZDUSD=X","EURGBP=X","EURJPY=X","GBPJPY=X","AUDJPY=X","EURAUD=X"];
+const FX_SPREAD = {"EURUSD=X":0.8,"GBPUSD=X":1.2,"USDJPY=X":0.8,"AUDUSD=X":1.0,"USDCAD=X":1.4,"USDCHF=X":1.4,"NZDUSD=X":1.6,"EURGBP=X":1.6,"EURJPY=X":1.5,"GBPJPY=X":1.8,"AUDJPY=X":1.3,"EURAUD=X":1.8};
+const FX_SWAP = {"EURUSD=X":[-0.55,-0.15],"GBPUSD=X":[-0.45,-0.25],"USDJPY=X":[-0.35,-0.55],"AUDUSD=X":[-0.35,-0.25],"USDCAD=X":[-0.25,-0.45],"USDCHF=X":[0.10,-0.65],"NZDUSD=X":[-0.25,-0.35],"EURGBP=X":[-0.35,-0.25],"EURJPY=X":[0.15,-0.55],"GBPJPY=X":[0.20,-0.70],"AUDJPY=X":[0.10,-0.40],"EURAUD=X":[-0.50,0.10]};
 const FX_SLIP_IN = 0.2, FX_SLIP_OUT = 0.5;
 const YAHOO = {"15m":["15m","5d"],"1h":["1h","3mo"],"4h":["1h","3mo"],"1d":["1d","2y"]};
 const pipSize = sym => /JPY/.test(sym) ? 0.01 : 0.0001;
@@ -151,7 +151,7 @@ const TRIAL_MS = { "5m": 2 * 86400000, "15m": 2 * 86400000, "1h": 7 * 86400000, 
 const BT_GATE_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/docs/data/backtest-gate.json";
 function btGateOk(gate, id) { const v = gate && gate.genomes && gate.genomes[id]; return !(v && v.verdict === "fail"); }
 function beatsRandom(tr, rb) { if (!rb || !(rb.random_trades >= 10) || rb.random_mean_pct === null || rb.random_mean_pct === undefined) return true; return tr.reduce((q, t) => q + t.pnl_pct, 0) / tr.length > rb.random_mean_pct; }
-const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 1, MIN_TRADES_PROMOTE = 30, PROMOTE_MARGIN = 0.5;
+const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 2, MIN_TRADES_PROMOTE = 30, PROMOTE_MARGIN = 0.5;
 const FALLBACK_GRACE_MS = 48 * 3600000, FALLBACK_SCAN_MS = 30 * 60000; // fallback champion: grace before an inert champion may be replaced, and how often the scan runs
 const LLM_FEED_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/v4/llm-feed.json";
 function mkRng(seed) { let h = 2166136261; for (const ch of String(seed)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return () => { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; return h / 4294967296; }; }
@@ -195,7 +195,7 @@ const NEWS_FEEDS = { crypto: ["https://www.coindesk.com/arc/outboundfeeds/rss/",
 const BLOCK_WARN_MS = 66 * 3600000, BLOCK_REVIEW_MS = 72 * 3600000;
 const NEWS_EVERY_MS = 10 * 60000, NEWS_BLOCK_MS = 365 * 86400000, NEWS_ALL_BLOCK_MS = 365 * 86400000, /* no timer: a block ends only when the LLM clears it */ NEWS_MAX_AGE_MS = 3 * 3600000, NEWS_AI_DAILY_CAP = 300, ASSESS_EVERY_MS = 10 * 60000, NEWS_AI_MODEL = "@cf/meta/llama-3.1-8b-instruct";
 const RISK_RE = /\b(hack(ed|s)?|exploit(ed|s)?|breach|stolen|theft|ban(s|ned)?|lawsuit|sues?|sued|charges?|fraud|bankrupt\w*|insolven\w*|halt(ed|s)?|suspend\w*|depeg\w*|collaps\w*|crash\w*|plung\w*|emergency|sanction\w*|war|attack\w*|default\w*|rate (hike|cut)|intervention|downgrad\w*|delist\w*|rug ?pull|liquidat\w*)\b/i;
-const CRYPTO_ALIAS = { BTCUSDT: /bitcoin|\bbtc\b/i, ETHUSDT: /ethereum|\bether\b|\beth\b/i, BNBUSDT: /\bbnb\b|binance/i, SOLUSDT: /solana|\bsol\b/i, XRPUSDT: /\bxrp\b|ripple/i, DOGEUSDT: /dogecoin|\bdoge\b/i, ADAUSDT: /cardano|\bada\b/i, AVAXUSDT: /avalanche|\bavax\b/i, LINKUSDT: /chainlink|\blink\b/i, TRXUSDT: /\btron\b|\btrx\b/i, DOTUSDT: /polkadot|\bdot\b/i, LTCUSDT: /litecoin|\bltc\b/i, NEARUSDT: /\bnear\b/i, UNIUSDT: /uniswap|\buni\b/i, ATOMUSDT: /cosmos|\batom\b/i, SUIUSDT: /\bsui\b/i };
+const CRYPTO_ALIAS = { BTCUSDT: /bitcoin|\bbtc\b/i, ETHUSDT: /ethereum|\bether\b|\beth\b/i, BNBUSDT: /\bbnb\b|binance/i, SOLUSDT: /solana|\bsol\b/i, XRPUSDT: /\bxrp\b|ripple/i, DOGEUSDT: /dogecoin|\bdoge\b/i, ADAUSDT: /cardano|\bada\b/i, AVAXUSDT: /avalanche|\bavax\b/i, LINKUSDT: /chainlink|\blink\b/i, TRXUSDT: /\btron\b|\btrx\b/i, DOTUSDT: /polkadot|\bdot\b/i, LTCUSDT: /litecoin|\bltc\b/i, NEARUSDT: /\bnear\b/i, UNIUSDT: /uniswap|\buni\b/i, ATOMUSDT: /cosmos|\batom\b/i, SUIUSDT: /\bsui\b/i, ETCUSDT: /ethereum classic|\betc\b/i, HBARUSDT: /hedera|\bhbar\b/i, FILUSDT: /filecoin|\bfil\b/i, INJUSDT: /injective|\binj\b/i, OPUSDT: /optimism|\bop\b/i, APTUSDT: /aptos|\bapt\b/i };
 const CCY_ALIAS = { USD: /dollar|\busd\b|\bfed\b|federal reserve|treasury/i, EUR: /\beuro\b|\beur\b|\becb\b|eurozone/i, GBP: /pound|sterling|\bgbp\b|bank of england|\bboe\b/i, JPY: /\byen\b|\bjpy\b|bank of japan|\bboj\b/i, AUD: /aussie|\baud\b|\brba\b|australia/i, CAD: /loonie|\bcad\b|bank of canada|\bboc\b|canada/i, CHF: /franc|\bchf\b|\bsnb\b|swiss/i, NZD: /kiwi|\bnzd\b|\brbnz\b|new zealand/i };
 function parseRss(xml) { const out = []; const items = String(xml).match(/<item[\s>][\s\S]*?<\/item>/gi) || [];
   for (const it of items.slice(0, 40)) { const t = (it.match(/<title[^>]*>([\s\S]*?)<\/title>/i) || [])[1]; if (!t) continue; const d = (it.match(/<pubDate[^>]*>([\s\S]*?)<\/pubDate>/i) || it.match(/<dc:date[^>]*>([\s\S]*?)<\/dc:date>/i) || [])[1];
@@ -439,7 +439,7 @@ export class Bot {
     this.sh[market] = m; return m;
   }
   variants(st, market) {
-    const NV = 10, out = []; const base = {};
+    const NV = 12, out = []; const base = {};
     for (const g of Object.values(st.genomes || {}).concat(st.pop || [])) (base[g.tf] = base[g.tf] || []).push(g);
     for (const tf of Object.keys(st.accounts)) { const b = base[tf] || []; if (!b.length) continue;
       for (let i = 0; i < NV; i++) { const src = b[i % b.length]; let h = 2166136261; for (const ch of market + tf + i) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
@@ -821,6 +821,13 @@ export class Bot {
       try { // owner commands queued by /control, then guard evaluation
         const ctl = (await this.s.storage.get("ctl:" + market)) || [];
         for (const c of ctl) { if (c.action === "demote") { const cur = (st.follows || {})[c.tf]; const prev = (st.promotions || []).filter(x => x.tf === c.tf && x.to === cur).sort((x, y) => String(y.ts).localeCompare(String(x.ts)))[0]; if (cur && st.accounts[c.tf]) { const to = prev && prev.from && prev.from !== cur ? prev.from : null; if (to) st.follows[c.tf] = to; else delete st.follows[c.tf]; st.meta.champ_since = st.meta.champ_since || {}; if (to) st.meta.champ_since[c.tf] = nowIso; else delete st.meta.champ_since[c.tf]; st.meta.prev_follows = Object.assign({}, st.follows); st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: "demote " + market + " " + c.tf + " " + cur + " -> " + (to || "none") }]).slice(-100); st.dirty = true; out.demoted = market + " " + c.tf + " " + cur + " -> " + (to || "none"); } else out.demote_skipped = c.tf; continue; } // manual demote: back to the champion the current one replaced, or idle when no promotion is on record (the gate's "fail" verdict plus the 30-trade rule keep a failed genome out)
+          if (c.action === "prune") { const shp = await this.loadSh(market); const btGate = await this.getBtGate(now); const rec = (btGate && btGate.genomes) || {}; const champs2 = new Set(Object.values(st.follows || {})); const dead = [], by = {}; let kept = 0;
+            for (const gm of st.gpop) { if (champs2.has(gm.id)) { kept++; continue; } const v = rec[gm.id]; if (!v) { kept++; continue; } /* no record = not judged */
+              const devN = (v.dev && v.dev.n) || 0, devMean = v.dev ? v.dev.mean : null, liveN = ownTrades(st, shp, gm.tf, gm.id, false).length;
+              if ((devN >= 30 && devMean !== null && devMean <= 0) || (devN < 30 && liveN < 3)) { dead.push(gm); by[gm.tf] = (by[gm.tf] || 0) + 1; } else kept++; } // dev window only: the holdout stays untouched for the survivors' later unbiased verdict
+            const deadIds = new Set(dead.map(gm => gm.id)); st.gpop = st.gpop.filter(x => !deadIds.has(x.id)); st.pop = (st.pop || []).filter(x => !deadIds.has(x.id)); for (const gm of dead) { if (shp[gm.id]) { shp[gm.id].retired = true; shp[gm.id].dirty = true; } }
+            st.meta.prune = { at: nowIso, pruned: dead.length, kept, by, rule: "dev.n>=30 && dev.mean<=0 after costs, or dev.n<30 && live<3; champions and unjudged genomes kept" };
+            st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: "prune " + market + ": retired " + dead.length + " " + JSON.stringify(by) + ", kept " + kept }]).slice(-100); st.dirty = true; out.pruned = by; continue; }
           if (c.action === "close") { const a = st.accounts[c.tf]; const pos = a && a.positions.find(p => p.symbol === c.symbol); const q = pos && qs[c.symbol]; if (pos && q && !q.stale && open) { const rec = closePos(a, pos, q, "manual-close", nowIso); st.decisions.push({ ts: nowIso, kind: "exit", market, tf: c.tf, symbol: c.symbol, side: rec.side, role: "champion", reason: "manual-close", pnl: rec.pnl, why: "إغلاق يدوي من المالك" }); st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: "close " + market + " " + c.tf + " " + c.symbol }]).slice(-100); st.dirty = true; } else out.close_skipped = c.tf + ":" + c.symbol; continue; }
           const tfs2 = c.tf ? [c.tf] : tfOrder; for (const tf of tfs2) { const a = st.accounts[tf]; if (!a) continue;
           if (c.action === "pause") a.paused = true; else if (c.action === "resume") { a.paused = false; a.guard = null; a.guard_ack = (a.closed.length ? a.closed[a.closed.length - 1].closed : "") || ""; a.peak = a.balance; }

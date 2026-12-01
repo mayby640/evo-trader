@@ -5,7 +5,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")
 const out = arg("--out", "reports/backtest-latest.json"), RUNS = +arg("--runs", 200); const W = "https://evo-cfbot.mahmouudelsayd640.workers.dev"; const HOST = "https://data-api.binance.vision";
 const B = `/tmp/bt-built-${process.pid}.js`, MM = `/tmp/bt-mod-${process.pid}.mjs`; execSync(`node scripts/build.mjs ${B}`, { cwd: root, stdio: "pipe" }); execSync(`sh scripts/mkmod.sh ${B} ${MM}`, { cwd: root }); const M = await import(MM);
 const st = await (await fetch(`${W}/state?market=crypto`)).json(); const genomes = (st.population || []).filter(g => g && g.tools && Object.keys(M.TF_MS).includes(g.tf));
-const SYMS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "AVAXUSDT", "LINKUSDT", "TRXUSDT", "DOTUSDT", "LTCUSDT", "NEARUSDT", "UNIUSDT", "ATOMUSDT", "SUIUSDT"];
+const SYMS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "SOLUSDT", "XRPUSDT", "DOGEUSDT", "ADAUSDT", "AVAXUSDT", "LINKUSDT", "TRXUSDT", "DOTUSDT", "LTCUSDT", "NEARUSDT", "UNIUSDT", "ATOMUSDT", "SUIUSDT", "ETCUSDT", "HBARUSDT", "FILUSDT", "INJUSDT", "OPUSDT", "APTUSDT"];
 const load = makeLoader(HOST);
 const report = { generated: new Date().toISOString(), note: "ورقي/تاريخي. نفس إشارات البوت وتكاليفه. لا يغيّر التداول الحي.", source: HOST, per_tf: {}, lookahead: {} };
 for (const g of genomes) { const need = new Set([g.tf, M.FILTER_TF[g.tf] === "self" ? g.tf : M.FILTER_TF[g.tf]]); const data = {}; for (const tf of need) { data[tf] = {}; for (const s of SYMS) data[tf][s] = await load(s, tf); }

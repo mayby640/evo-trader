@@ -1,4 +1,4 @@
-import {Bot,rankCands,tagLegacy,ownTrades,holdH,holdCandles,ctrlOk,beatsRandom} from "./worker.mjs"; import assert from "assert";
+import {Bot,rankCands,tagLegacy,ownTrades,holdH,holdCandles,ctrlOk,beatsRandom,MAX_REPLACE_PER_TF} from "./worker.mjs"; import assert from "assert";
 const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v)); store.set("btgate",{at:Date.now(),gate:{genomes:{}}}); // offline: no live backtest-gate verdicts in tests
 const s={storage:{get:async k=>Array.isArray(k)?new Map(k.filter(x=>store.has(x)).map(x=>[x,clone(store.get(x))])):(store.has(k)?clone(store.get(k)):undefined),put:async(k,v)=>{ if(v===undefined&&typeof k==="object"){for(const [a,b] of Object.entries(k))store.set(a,clone(b));} else store.set(k,clone(v)); }}};
 const b=new Bot(s,{}); let r=await b.tick("crypto"); console.log("t0",JSON.stringify(r).slice(0,200));
@@ -48,7 +48,7 @@ console.log("HARDENING OK");
   let x=store.get("st:crypto"); for(const g of x.gpop.filter(g=>g.tf===tf)){ g.gen=0; g.born=Date.now(); } for(const id of Object.keys(b.sh.crypto)) if(b.sh.crypto[id].acct&&b.sh.crypto[id].acct.closed) { /* keep existing training trades out of the way */ }
   const champ=x.follows[tf]; const sh=b.sh.crypto; for(const g of x.gpop.filter(g=>g.tf===tf&&g.id!==champ)){ if(sh[g.id]){ sh[g.id].acct.closed=[]; sh[g.id].dirty=true; } } store.set("st:crypto",x);
   const before=ids(x); x=await evo(); assert.equal(ids(x),before,"inside the trial: 0-trade seed genomes are kept");
-  for(const g of x.gpop.filter(g=>g.tf===tf)) g.born=Date.now()-61*86400000; store.set("st:crypto",x); const n0=x.gpop.filter(g=>g.tf===tf).map(g=>g.id); x=await evo(); const gone=n0.filter(id=>!x.gpop.some(g=>g.id===id)); assert.equal(gone.length,1,"after the trial: exactly 1 replacement per timeframe per evolution (got "+gone.length+")"); }
+  for(const g of x.gpop.filter(g=>g.tf===tf)) g.born=Date.now()-61*86400000; store.set("st:crypto",x); const n0=x.gpop.filter(g=>g.tf===tf).map(g=>g.id); x=await evo(); const gone=n0.filter(id=>!x.gpop.some(g=>g.id===id)); assert.equal(gone.length,MAX_REPLACE_PER_TF,"after the trial: replacements per timeframe per evolution = MAX_REPLACE_PER_TF (got "+gone.length+")"); }
 console.log("LIFECYCLE TRIAL OK");
 
 
@@ -90,3 +90,26 @@ console.log("HOLD+QUEUE OK");
     assert.equal(y.follows["5m"],star5,"after grace: inert champion replaced by qualified genome");
     assert.equal(y.meta.fallback["5m"].replaced,"g-inert-test","fallback records what it replaced"); }
   console.log("FALLBACK OK"); }
+
+// --- bulk dev-window prune: losers and no-evidence genomes retired in one pass; winners, live-active, unjudged and champions kept
+{ const stp=()=>store.get("st:crypto"); const shp=b.sh.crypto;
+  const x=stp(); const tf="1d"; const pool=x.gpop.filter(g=>g.tf===tf).slice(0,5); assert(pool.length>=5,"need 5 1d genomes for the prune test");
+  const [champG, loser, winner, idleFew, liveSome]=pool.map(g=>g.id);
+  x.follows[tf]=champG; store.set("st:crypto",x);
+  const bg=store.get("btgate"); bg.gate.genomes=bg.gate.genomes||{};
+  bg.gate.genomes[champG]={verdict:"fail",tf,dev:{n:50,mean:-1.2},holdout_n:40,p:0.9};   // champion: even a proven loser is NOT pruned (demote/fallback owns champions)
+  bg.gate.genomes[loser]={verdict:"fail",tf,dev:{n:40,mean:-0.5},holdout_n:30,p:0.8};     // proven on dev -> prune
+  bg.gate.genomes[winner]={verdict:"weak",tf,dev:{n:40,mean:0.8},holdout_n:25,p:0.2};      // positive on dev -> keep
+  bg.gate.genomes[idleFew]={verdict:"unknown",tf,dev:{n:10,mean:0.3},holdout_n:5,p:null};  // barely trades historically and not live -> prune
+  bg.gate.genomes[liveSome]={verdict:"unknown",tf,dev:{n:10,mean:-0.2},holdout_n:5,p:null};// small history but trading live -> keep
+  store.set("btgate",bg);
+  if(shp[liveSome]){ shp[liveSome].acct.closed=[{pnl:1,pnl_pct:1},{pnl:1,pnl_pct:1},{pnl:1,pnl_pct:1}]; shp[liveSome].dirty=true; }
+  store.set("ctl:crypto",[{action:"prune",at:new Date().toISOString()}]);
+  await b.tick("crypto"); const y=stp(); const ids=y.gpop.map(g=>g.id);
+  assert(!ids.includes(loser),"dev loser pruned"); assert(!ids.includes(idleFew),"historically idle + live idle pruned");
+  assert(ids.includes(winner)&&ids.includes(liveSome),"winner and live-active kept");
+  assert(ids.includes(champG)&&y.follows[tf]===champG,"champion never pruned");
+  assert(y.meta.prune&&y.meta.prune.pruned===2&&y.meta.prune.by[tf]===2,"prune record: 2 pruned on 1d");
+  assert((shp[loser]||{}).retired===true,"pruned shadow retired");
+  // unjudged genomes (no gate record) are kept: every 1d member without a fabricated record survived
+  console.log("PRUNE OK", JSON.stringify(y.meta.prune)); }

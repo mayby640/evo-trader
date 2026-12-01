@@ -31,7 +31,7 @@ st=store.get("st:crypto"); st.follows["4h"]="g-neww"; st.promotions=(st.promotio
 r=await b.fetch(new Request("https://do/control?market=crypto&action=demote")); assert.equal(r.status,400); // demote needs tf
 r=await b.fetch(new Request("https://do/control?market=crypto&action=demote&tf=4h")); assert((await r.json()).ok);
 await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(st.follows["4h"],"g-prev"); assert(st.change_log.some(c=>c.type==="control"&&c.note.includes("demote crypto 4h g-neww -> g-prev"))); assert.equal(st.meta.prev_follows["4h"],"g-prev");
-r=await b.fetch(new Request("https://do/control?market=crypto&action=demote&tf=1h")); await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(st.follows["1h"],st.meta.prev_follows["1h"]); assert(st.change_log.filter(c=>c.type==="control"&&c.note.startsWith("demote")).length===1); // no promo record for 1h: skipped, unchanged
+r=await b.fetch(new Request("https://do/control?market=crypto&action=demote&tf=1h")); await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(st.follows["1h"],undefined); assert.equal(st.meta.prev_follows["1h"],undefined); assert(st.change_log.some(c=>c.type==="control"&&c.note.includes("demote crypto 1h")&&c.note.includes("-> none"))); // no promo record for 1h: idle until a genome earns promotion by the rules
 // drawdown trip blocks entries and shows in dash
 st.accounts["1h"].balance=850; st.accounts["1h"].peak=1000; store.set("st:crypto",st); await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(st.accounts["1h"].guard.reason,"drawdown");
 const d=store.get("dash:crypto"); assert.equal(d.summary.accounts?.["1h"]?.guard?.reason ?? d.accounts?.["1h"]?.guard?.reason ?? "x","drawdown");

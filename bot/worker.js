@@ -152,6 +152,7 @@ const BT_GATE_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/
 function btGateOk(gate, id) { const v = gate && gate.genomes && gate.genomes[id]; return !(v && v.verdict === "fail"); }
 function beatsRandom(tr, rb) { if (!rb || !(rb.random_trades >= 10) || rb.random_mean_pct === null || rb.random_mean_pct === undefined) return true; return tr.reduce((q, t) => q + t.pnl_pct, 0) / tr.length > rb.random_mean_pct; }
 const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 1, MIN_TRADES_PROMOTE = 30, PROMOTE_MARGIN = 0.5;
+const FALLBACK_GRACE_MS = 48 * 3600000, FALLBACK_SCAN_MS = 30 * 60000; // fallback champion: grace before an inert champion may be replaced, and how often the scan runs
 const LLM_FEED_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/v4/llm-feed.json";
 function mkRng(seed) { let h = 2166136261; for (const ch of String(seed)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return () => { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; return h / 4294967296; }; }
 // trades are tagged with the genome that opened them; untagged legacy trades are assigned from the promotion log (or the current champion)
@@ -367,6 +368,34 @@ export class Bot {
     for (const [tf, id] of Object.entries(st.follows || {})) if (byId[id]) st.genomes[tf] = byId[id];
     const cid = new Set(Object.values(st.follows || {})); st.pop = st.gpop.filter(x => st.accounts[x.tf] && !cid.has(x.id));
   }
+  async getBtGate(now) { let btg = null; try { btg = await this.s.storage.get("btgate"); if (!btg || now - btg.at > 6 * 3600000) { const rr = await fetch(BT_GATE_URL, { headers: { "user-agent": "evo-cfbot" } }); if (rr.ok) { btg = { at: now, gate: await rr.json() }; await this.s.storage.put("btgate", btg); } } } catch (e) { /* no gate data: never blocks */ } return btg && btg.gate; }
+  // fallback champion (honest gating): an idle tf, or a champion with no live evidence after a grace
+  // period, follows the best-qualified genome instead: >=3 live training trades, net-positive
+  // cost-stressed fitness, backtest gate verdict not "fail". NOT a promotion: the 30-trade rule,
+  // beatsRandom and the hidden holdout still decide real champions; a real promotion (or a demote)
+  // replaces a fallback the same way. If nobody qualifies, the tf stays exactly as it is.
+  async fallbackScan(st, sh, market, now, nowIso) {
+    st.meta.fallback = st.meta.fallback || {}; st.meta.champ_since = st.meta.champ_since || {};
+    if (now - (st.meta.fb_scan || 0) < FALLBACK_SCAN_MS) return;
+    st.meta.fb_scan = now; st.dirty = true;
+    const btGate = await this.getBtGate(now);
+    for (const tf of Object.keys(st.accounts)) {
+      const a = st.accounts[tf]; const curId = (st.follows || {})[tf];
+      if (curId && st.meta.fallback[tf] && st.meta.fallback[tf].id === curId) continue; // a working fallback is left alone
+      if (curId) {
+        const liveN = (a.closed || []).filter(t => t.genome === curId).length + (a.positions || []).length;
+        const since = Date.parse(st.meta.champ_since[tf] || st.started) || 0;
+        if (liveN > 0 || now - since < FALLBACK_GRACE_MS) continue; // active, or still inside its trial window
+      }
+      const cands = st.gpop.filter(g => g.tf === tf && !g.retired && g.id !== curId && btGateOk(btGate, g.id)).map(g => { const tr = ownTrades(st, sh, tf, g.id, false); return { g, n: tr.length, f: fitness(tr) }; }).filter(x => x.n >= 3 && x.f > 0).sort((x, y) => y.f - x.f);
+      if (!cands.length) continue;
+      const pick = cands[0];
+      st.follows[tf] = pick.g.id; st.meta.champ_since[tf] = nowIso;
+      st.meta.fallback[tf] = { id: pick.g.id, at: nowIso, trades: pick.n, fitness: rnd(pick.f, 3), replaced: curId || null };
+      st.change_log.push({ ts: nowIso, type: "fallback", note: tf + " -> " + pick.g.id + " (n=" + pick.n + ", f=" + rnd(pick.f, 2) + (curId ? ", replaced inert " + curId : "") + ")" });
+      st.dirty = true;
+    }
+  }
   // evolution + LLM feed: runs inside the tick every EVOLVE_MS; shadows (training accounts) supply the fitness
   async evolveStep(st, sh, market, now, nowIso, out) {
     st.change_log = st.change_log || []; const tfs = Object.keys(st.accounts);
@@ -374,15 +403,16 @@ export class Bot {
     try { let m = await this.s.storage.get("daily:" + market); if (!m) { const f = await jget(LLM_FEED_URL); m = (f && f[market]) || null; } st.meta.llm_seen = st.meta.llm_seen || [];
       if (m && Array.isArray(m.genomes) && m.ts && !st.meta.llm_seen.includes(m.ts)) { const added = []; for (const sd of m.genomes.slice(0, 3)) { const g = validateLlmGenome(sd, tfs); if (!g) continue; g.id = "l-" + Math.floor(Date.parse(m.ts) / 1000).toString(36) + "-" + added.length; st.gpop.push(g); added.push(g.id); }
         st.meta.llm_seen.push(m.ts); st.meta.llm_seen = st.meta.llm_seen.slice(-20); st.change_log.push({ ts: nowIso, type: "llm_inject", added, note: String(m.note || "").slice(0, 300) }); st.meta.llm_note = { ts: m.ts, note: String(m.note || "").slice(0, 600), opinion: String(m.opinion || "").slice(0, 900) }; st.dirty = true; } } catch (e) {}
+    try { await this.fallbackScan(st, sh, market, now, nowIso); } catch (e) { st.meta.fb_err = String(e).slice(0, 120); }
     if (now - (st.meta.evo_at || 0) < EVOLVE_MS) return;
     st.meta.evo_at = now; st.dirty = true; st.promotions = st.promotions || []; const rbs = ((await this.s.storage.get("rbsum:" + market)) || {}).tfs || {}; st.meta.archive = st.meta.archive || []; const pxg = ((await this.s.storage.get("px:" + market)) || {}).gstat || {};
-    let btg = null; try { btg = await this.s.storage.get("btgate"); if (!btg || now - btg.at > 6 * 3600000) { const rr = await fetch(BT_GATE_URL, { headers: { "user-agent": "evo-cfbot" } }); if (rr.ok) { btg = { at: now, gate: await rr.json() }; await this.s.storage.put("btgate", btg); } } } catch (e) { /* no gate data: never blocks */ } const btGate = btg && btg.gate; const histN = id => { const v = btGate && btGate.genomes && btGate.genomes[id]; return v ? (((v.dev && v.dev.n) || 0) + (v.holdout_n || 0)) : null; }; /* total historical trades in the backtest (dev + holdout); null = no record = not judged */ const tagged = tagLegacy(st); const r = mkRng(market + now); const events = []; if (tagged) { st.dirty = true; events.push("وسم " + tagged + " صفقة قديمة بالجينوم"); }
+    const btGate = await this.getBtGate(now); const histN = id => { const v = btGate && btGate.genomes && btGate.genomes[id]; return v ? (((v.dev && v.dev.n) || 0) + (v.holdout_n || 0)) : null; }; /* total historical trades in the backtest (dev + holdout); null = no record = not judged */ const tagged = tagLegacy(st); const r = mkRng(market + now); const events = []; if (tagged) { st.dirty = true; events.push("وسم " + tagged + " صفقة قديمة بالجينوم"); }
     for (const tf of tfs) {
       const champId = (st.follows || {})[tf]; const members = st.gpop.filter(g => g.tf === tf);
       const score = g => { const tr = ownTrades(st, sh, tf, g.id, g.id === champId); return { f: fitness(tr), n: tr.length, tr }; };
       const ranked = members.map(g => Object.assign({ g }, score(g))).sort((a, b) => b.f - a.f);
       const cur = ranked.find(x => x.g.id === champId); const best = ranked.find(x => x.g.id !== champId && x.n >= MIN_TRADES_PROMOTE && x.tr.slice(-10).reduce((q, t) => q + t.pnl_pct, 0) >= 0 && x.tr.reduce((q, t) => q + t.pnl_pct, 0) > 0 && beatsRandom(x.tr, rbs[tf]) && btGateOk(btGate, x.g.id)); // net positive after fees and better than the random baseline (when it has 10+ trades); >=30 trades and no recent degradation (last 10 trades not net negative)
-      if (best && (!cur || best.f > cur.f + PROMOTE_MARGIN)) { st.follows[tf] = best.g.id; events.push("ترقية " + best.g.id + " إلى البطل على " + tf + " بدل " + champId); }
+      if (best && (!cur || best.f > cur.f + PROMOTE_MARGIN)) { st.follows[tf] = best.g.id; st.meta.champ_since = st.meta.champ_since || {}; st.meta.champ_since[tf] = nowIso; delete (st.meta.fallback || {})[tf]; events.push("ترقية " + best.g.id + " إلى البطل على " + tf + " بدل " + champId); }
       // culling + breeding among non-champions: replace the weakest that have evidence (>=3 trades) or are stale, with mutants of the strongest
       const champNow = st.follows[tf]; const nonCh = ranked.filter(x => x.g.id !== champNow); const survivors = nonCh.slice(0, SURVIVORS_PER_TF).map(x => x.g);
       for (const x of nonCh) if (!x.g.born) { x.g.born = now; st.dirty = true; } /* clock for the trial starts when first seen */ const weak = nonCh.slice().reverse().filter(x => x.n >= CULL_MIN_TRADES || ((x.g.gen || 0) === 0 && x.n === 0 && now - x.g.born >= (TRIAL_MS[tf] || 0)) || (x.n < 3 && histN(x.g.id) !== null && histN(x.g.id) < 30)).slice(0, MAX_REPLACE_PER_TF); /* dev-window retire: a genome that cannot reach 30 trades even on years of candles is dead weight (never the champion; no gate record = not judged, new genomes keep their trial) */ const parents = survivors.length ? survivors : [st.gpop.find(g => g.id === champNow)].filter(Boolean);
@@ -790,7 +820,7 @@ export class Bot {
       const tfOrder = TF_ORDER.filter(t => st.accounts[t]);
       try { // owner commands queued by /control, then guard evaluation
         const ctl = (await this.s.storage.get("ctl:" + market)) || [];
-        for (const c of ctl) { if (c.action === "demote") { const cur = (st.follows || {})[c.tf]; const prev = (st.promotions || []).filter(x => x.tf === c.tf && x.to === cur).sort((x, y) => String(y.ts).localeCompare(String(x.ts)))[0]; if (cur && st.accounts[c.tf]) { const to = prev && prev.from && prev.from !== cur ? prev.from : null; if (to) st.follows[c.tf] = to; else delete st.follows[c.tf]; st.meta.prev_follows = Object.assign({}, st.follows); st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: "demote " + market + " " + c.tf + " " + cur + " -> " + (to || "none") }]).slice(-100); st.dirty = true; out.demoted = market + " " + c.tf + " " + cur + " -> " + (to || "none"); } else out.demote_skipped = c.tf; continue; } // manual demote: back to the champion the current one replaced, or idle when no promotion is on record (the gate's "fail" verdict plus the 30-trade rule keep a failed genome out)
+        for (const c of ctl) { if (c.action === "demote") { const cur = (st.follows || {})[c.tf]; const prev = (st.promotions || []).filter(x => x.tf === c.tf && x.to === cur).sort((x, y) => String(y.ts).localeCompare(String(x.ts)))[0]; if (cur && st.accounts[c.tf]) { const to = prev && prev.from && prev.from !== cur ? prev.from : null; if (to) st.follows[c.tf] = to; else delete st.follows[c.tf]; st.meta.champ_since = st.meta.champ_since || {}; if (to) st.meta.champ_since[c.tf] = nowIso; else delete st.meta.champ_since[c.tf]; st.meta.prev_follows = Object.assign({}, st.follows); st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: "demote " + market + " " + c.tf + " " + cur + " -> " + (to || "none") }]).slice(-100); st.dirty = true; out.demoted = market + " " + c.tf + " " + cur + " -> " + (to || "none"); } else out.demote_skipped = c.tf; continue; } // manual demote: back to the champion the current one replaced, or idle when no promotion is on record (the gate's "fail" verdict plus the 30-trade rule keep a failed genome out)
           if (c.action === "close") { const a = st.accounts[c.tf]; const pos = a && a.positions.find(p => p.symbol === c.symbol); const q = pos && qs[c.symbol]; if (pos && q && !q.stale && open) { const rec = closePos(a, pos, q, "manual-close", nowIso); st.decisions.push({ ts: nowIso, kind: "exit", market, tf: c.tf, symbol: c.symbol, side: rec.side, role: "champion", reason: "manual-close", pnl: rec.pnl, why: "إغلاق يدوي من المالك" }); st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: "close " + market + " " + c.tf + " " + c.symbol }]).slice(-100); st.dirty = true; } else out.close_skipped = c.tf + ":" + c.symbol; continue; }
           const tfs2 = c.tf ? [c.tf] : tfOrder; for (const tf of tfs2) { const a = st.accounts[tf]; if (!a) continue;
           if (c.action === "pause") a.paused = true; else if (c.action === "resume") { a.paused = false; a.guard = null; a.guard_ack = (a.closed.length ? a.closed[a.closed.length - 1].closed : "") || ""; a.peak = a.balance; }
@@ -926,7 +956,7 @@ export class Bot {
     if (u.pathname === "/last") return Response.json(await this.s.storage.get("last:" + market) || {});
     const st = await this.s.storage.get("st:" + market);
     if (!st) return Response.json({ missing: true }, { status: 404 });
-    return Response.json({ version: st.version, market, started: st.started, accounts: st.accounts, follows: st.follows, champions: st.follows, population: Object.values(st.genomes || {}), gpop: (st.gpop || []).filter(x => !x.retired), decisions_all: undefined, meta: { runs: st.meta.ticks, ticks: st.meta.ticks, errors: st.meta.errors, last_error: st.meta.last_error, last_run: st.meta.last_run }, decisions: st.decisions.slice(-120) });
+    return Response.json({ version: st.version, market, started: st.started, accounts: st.accounts, follows: st.follows, champions: st.follows, population: Object.values(st.genomes || {}), gpop: (st.gpop || []).filter(x => !x.retired), fallback: st.meta.fallback || {}, decisions_all: undefined, meta: { runs: st.meta.ticks, ticks: st.meta.ticks, errors: st.meta.errors, last_error: st.meta.last_error, last_run: st.meta.last_run }, decisions: st.decisions.slice(-120) });
   }
 }
 

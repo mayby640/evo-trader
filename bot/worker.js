@@ -19,7 +19,7 @@ const XPL_POOL_N = 5, XPL_MIN_AGREE = 2, XPL_COST_MULT = 2.5, XPL_CORR_CAP = 2, 
 // standing self-study (user grant 2026-12-01 14:37: the bot studies free sources and keeps improving its own paper results): every 6h one topic from the curriculum is fetched (Wikipedia, free, no key) and the LLM extracts testable hypotheses that enter the EXPLORATION pool only - never champion rules, risk limits, or GO-LIVE metrics.
 const STUDY_EVERY_MS = 6 * 3600000;
 const STUDY_TOPICS = [
-  { t: "حجم الصفقة وإدارة المخاطر", u: "https://en.wikipedia.org/wiki/Position_sizing" },
+  { t: "إدارة المخاطر", u: "https://en.wikipedia.org/wiki/Risk_management" },
   { t: "اتجاه السوق وكشف النطاق", u: "https://en.wikipedia.org/wiki/Market_trend" },
   { t: "أوامر وقف الخسارة", u: "https://en.wikipedia.org/wiki/Stop-loss_order" },
   { t: "الارتداد إلى المتوسط", u: "https://en.wikipedia.org/wiki/Mean_reversion_(finance)" },
@@ -518,8 +518,9 @@ export class Bot {
     if (now - ((st.meta || {}).study_at || 0) < STUDY_EVERY_MS) return;
     st.meta.study_at = now; st.dirty = true;
     const tf = fx ? "15m" : "5m"; const idx = (st.meta.study_i || 0) % STUDY_TOPICS.length; st.meta.study_i = idx + 1; const topic = STUDY_TOPICS[idx];
-    let excerpt = "";
-    try { const api = "https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&redirects=1&titles=" + encodeURIComponent(topic.u.split("/wiki/")[1]); const rr = await fetch(api, { headers: { "user-agent": "evo-cfbot-study/1.0 (paper-trading research)" } }); const j = await rr.json(); const pages = (j.query || {}).pages || {}; for (const k of Object.keys(pages)) excerpt = String(pages[k].extract || "").slice(0, 2500); } catch (e) { out.study_fetch = String(e).slice(0, 80); }
+    let excerpt = ""; const title = topic.u.split("/wiki/")[1];
+    try { const api = "https://en.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&format=json&redirects=1&titles=" + encodeURIComponent(title); const rr = await fetch(api, { headers: { "user-agent": "evo-cfbot-study/1.0 (paper-trading research)" } }); const j = await rr.json(); const pages = (j.query || {}).pages || {}; for (const k of Object.keys(pages)) excerpt = String(pages[k].extract || "").slice(0, 2500); } catch (e) { out.study_fetch = String(e).slice(0, 80); }
+    if (!excerpt) try { const r3 = await fetch("https://en.wikipedia.org/api/rest_v1/page/summary/" + encodeURIComponent(title), { headers: { "user-agent": "evo-cfbot-study/1.0 (paper-trading research)" } }); const j3 = await r3.json(); excerpt = String(j3.extract || "").slice(0, 2500); } catch (e) { out.study_fetch2 = String(e).slice(0, 80); } // several articles return an empty TextExtracts body; the REST summary is the fallback
     const stats = {}; for (const [tf2, a] of Object.entries(st.accounts || {})) { const cl = a.closed || []; const w = cl.filter(t => t.pnl > 0).length; stats[tf2] = { n: cl.length, winrate: cl.length ? rnd(w / cl.length * 100, 1) : 0, net_pct: rnd(cl.reduce((q, t) => q + t.pnl_pct, 0), 2) }; }
     const xlast = ((st.xpl.log || []).slice(-1)[0]) || null;
     const prompt = "You are the research student of a PAPER-trading evolution bot (market: " + market + ", bars: " + tf + "). Study topic: " + topic.t + ". Free-source excerpt (Wikipedia):\n" + (excerpt || "(fetch failed; rely on established trading literature)") + "\nCurrent live stats per timeframe: " + JSON.stringify(stats) + "\nLast exploration cycle: " + JSON.stringify(xlast) + "\nExtract 1-2 TESTABLE ideas from the studied principle that fit this bot's tools (ema_trend, rsi, macd, bollinger, stoch, adx, obv, roc). Reply with STRICT JSON only: {\"note_ar\":\"2-4 sentences Egyptian Arabic: what was studied, the idea it gives, why it might help here\",\"hypotheses\":[up to 2 of {\"tools\":{\"<tool>\":{\"<param>\":number}},\"entry_min\":1.2,\"stop_atr\":1.2,\"target_atr\":1.8,\"size_pct\":0.03,\"max_hold_h\":" + (fx ? 12 : 4) + "}]. Only hypotheses grounded in the studied principle; empty list if nothing testable. Never promise profits.";

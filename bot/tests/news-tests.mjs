@@ -1,5 +1,5 @@
 const isLLM=u=>/generativelanguage|api\.groq\.com/.test(String(u));
-import {parseAiAlerts,parseRss,newsSymbols,newsBlocked,Bot} from "./worker.mjs"; import assert from "assert";
+import {parseAiAlerts,parseRss,newsSymbols,newsBlocked,Bot,spreadStat} from "./worker.mjs"; import assert from "assert";
 // parsing
 const rss=`<rss><channel><item><title><![CDATA[Bitcoin exchange hacked, $100M stolen]]></title><pubDate>${new Date().toUTCString()}</pubDate></item><item><title>Routine weekly outlook</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
 const items=parseRss(rss); assert.equal(items.length,2); assert.equal(items[0].title,"Bitcoin exchange hacked, $100M stolen");
@@ -182,3 +182,10 @@ console.log("LLM CHAIN OK"); globalThis.fetch=realFetch;
     await hookRaw({message:{chat:{id:CHAT,type:"private"},voice:{file_id:"f1",duration:3,file_size:1000}}}); assert(!store2.get("tg").pending, "voice approves latest pending"); assert(store2.get("cfg").ai_cap===200,"voice approval applied"); assert(sent.some(s=>String(s.body.text).includes("سمعت")));
     globalThis.fetch=real; }
   console.log("TELEGRAM OK"); globalThis.fetch=rf; }
+
+// spreadStat: typical spread is per-symbol and measured; "wide" is relative
+{ const nw={}; for (let i=0;i<30;i++) spreadStat(nw,"DOTUSDT",40); const s=spreadStat(nw,"DOTUSDT",42);
+  assert(s.n===31&&Math.abs(s.typ-40)<2,"typical spread converges to the symbol's own norm");
+  assert(Math.abs(spreadStat({},"BTCUSDT",3).typ-3)<0.01,"first sample seeds the norm");
+  assert.equal(spreadStat({},"XUSDT",0),null,"no quote, no stat"); }
+console.log("SPREADSTAT OK");

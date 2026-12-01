@@ -1,5 +1,5 @@
 {
- "note": "2026-12-01 counterfactual: restore the 11 crypto genomes net-positive on the untouched holdout (n>=30) that the dev-performance prune rule killed. Prune rule is inactivity-only from now on. Forex list pending the forex backtest gate.",
+ "note": "2026-12-01 counterfactual restores: 11 crypto + 1 forex (x4h-5) genomes net-positive on the untouched holdout (n>=30) that the dev-performance prune killed. Prune rule is inactivity-only from now on; restored genomes are holdout-contaminated (stamped, fresh forward paper record only).",
  "crypto": {
   "restore_ids": [
    "x1h-1",

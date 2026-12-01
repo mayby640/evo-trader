@@ -62,3 +62,31 @@ console.log("HOLD+QUEUE OK");
 { const tr=n=>Array.from({length:n},()=>({pnl_pct:0.2})); const neg=Array.from({length:10},()=>({pnl_pct:-0.3}));
   assert(beatsRandom(tr(10),undefined),"no baseline data -> not blocking"); assert(beatsRandom(tr(10),{random_trades:5,random_mean_pct:5}),"baseline under 10 trades is ignored");
   assert(beatsRandom(tr(10),{random_trades:30,random_mean_pct:0.1}),"better than random"); assert(!beatsRandom(neg,{random_trades:30,random_mean_pct:-0.1}),"worse than random"); console.log("LIFECYCLE OK"); }
+
+// --- fallback champion: idle tf gets the best-qualified genome; losers keep it idle; grace protects fresh champions
+{ const stf=()=>store.get("st:crypto"); const shf=b.sh.crypto;
+  const mkW=(n,p)=>Array.from({length:n},(_,i)=>({pnl:p,pnl_pct:p,opened:"z"+i,closed:"2026-11-29T10:"+String(i).padStart(2,"0")+":00Z",symbol:"BTCUSDT"}));
+  const force=async()=>{ const x=stf(); x.meta.fb_scan=0; store.set("st:crypto",x); await b.tick("crypto"); return stf(); };
+  // 1) idle tf + one qualified genome -> fallback engages, marked as fallback not promotion
+  { const x=stf(); delete x.follows["4h"]; x.accounts["4h"].closed=[]; x.meta.champ_since={}; store.set("st:crypto",x);
+    const c4=x.gpop.filter(g=>g.tf==="4h"); for(const g of c4) if(shf[g.id]){ shf[g.id].acct.closed=mkW(1,-1); shf[g.id].dirty=true; }
+    const star4=c4[0].id; shf[star4].acct.closed=mkW(5,2); shf[star4].dirty=true;
+    const y=await force();
+    assert.equal(y.follows["4h"],star4,"idle 4h: best-qualified genome follows");
+    assert.equal(y.meta.fallback["4h"].id,star4,"marked as fallback");
+    assert(!y.meta.fallback["4h"].promoted,"fallback is not a promotion"); }
+  // 2) the working fallback is left alone on later scans
+  { const y=await force(); assert.equal(y.follows["4h"],stf().meta.fallback["4h"].id,"fallback stable"); }
+  // 3) only losers available -> tf stays idle
+  { const x=stf(); delete x.follows["15m"]; x.accounts["15m"].closed=[]; x.meta.champ_since={}; store.set("st:crypto",x);
+    for(const g of x.gpop.filter(g=>g.tf==="15m")) if(shf[g.id]){ shf[g.id].acct.closed=mkW(6,-2); shf[g.id].dirty=true; }
+    const y=await force(); assert(!y.follows["15m"],"no qualified genome: stays idle, honestly"); assert(!y.meta.fallback["15m"],"no fallback marker"); }
+  // 4) inert champion inside the grace window is kept; after grace it is replaced by a qualified genome
+  { const x=stf(); x.follows["5m"]="g-inert-test"; x.accounts["5m"].closed=[]; x.accounts["5m"].positions=[]; x.meta.champ_since={"5m":new Date().toISOString()}; store.set("st:crypto",x);
+    for(const g of x.gpop.filter(g=>g.tf==="5m")) if(shf[g.id]){ shf[g.id].acct.closed=mkW(1,-1); shf[g.id].dirty=true; }
+    const star5=x.gpop.filter(g=>g.tf==="5m")[0].id; shf[star5].acct.closed=mkW(5,3); shf[star5].dirty=true;
+    let y=await force(); assert.equal(y.follows["5m"],"g-inert-test","grace: fresh inert champion kept");
+    const z=stf(); z.meta.champ_since["5m"]="2026-11-25T00:00:00Z"; store.set("st:crypto",z); y=await force();
+    assert.equal(y.follows["5m"],star5,"after grace: inert champion replaced by qualified genome");
+    assert.equal(y.meta.fallback["5m"].replaced,"g-inert-test","fallback records what it replaced"); }
+  console.log("FALLBACK OK"); }

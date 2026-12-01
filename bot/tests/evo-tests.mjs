@@ -96,7 +96,7 @@ console.log("HOLD+QUEUE OK");
   const x=stp(); const tf="1d"; const pool=x.gpop.filter(g=>g.tf===tf).slice(0,5); assert(pool.length>=5,"need 5 1d genomes for the prune test");
   const [champG, loser, winner, idleFew, liveSome]=pool.map(g=>g.id);
   x.follows[tf]=champG; store.set("st:crypto",x);
-  const bg=store.get("btgate"); bg.gate.genomes=bg.gate.genomes||{};
+  const bg=store.get("btgate"); bg.gate.market="crypto"; bg.gate.genomes=bg.gate.genomes||{};
   bg.gate.genomes[champG]={verdict:"fail",tf,dev:{n:50,mean:-1.2},holdout_n:40,p:0.9};   // champion: even a proven loser is NOT pruned (demote/fallback owns champions)
   bg.gate.genomes[loser]={verdict:"fail",tf,dev:{n:40,mean:-0.5},holdout_n:30,p:0.8};     // proven on dev -> prune
   bg.gate.genomes[winner]={verdict:"weak",tf,dev:{n:40,mean:0.8},holdout_n:25,p:0.2};      // positive on dev -> keep

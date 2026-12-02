@@ -1,0 +1,853 @@
+{
+ "generated": "2026-12-02T00:01:55.733Z",
+ "quick": false,
+ "universe": [
+  "BTCUSDT",
+  "ETHUSDT",
+  "BNBUSDT",
+  "SOLUSDT",
+  "XRPUSDT",
+  "DOGEUSDT",
+  "ADAUSDT",
+  "AVAXUSDT",
+  "LINKUSDT",
+  "TRXUSDT"
+ ],
+ "tfs": [
+  "1d",
+  "4h"
+ ],
+ "span": {
+  "from": "2020-09-22",
+  "to": "2026-12-01",
+  "years": 6.19
+ },
+ "buyhold_equal_weight_pct": 908.56,
+ "criteria": "pass requires: n>=100; net>0 at x4 fees (gate tightened 4x too); positive net in >=2 of 3 regimes; positive net in >=60% of years; beats equal-weight buy-and-hold; p<0.05 vs worst of random/short/long; maxDD<=30%. Pre-registered 2026-12-02 before results.",
+ "candidates": {
+  "g-ec2cff": {
+   "tf": "1d",
+   "benchmark": false,
+   "full_cost": {
+    "n": 659,
+    "sum": 1417.84,
+    "mean": 2.152,
+    "win": 0.458,
+    "maxdd": 416.12
+   },
+   "x4_cost": {
+    "n": 659,
+    "sum": 1022.44,
+    "mean": 1.552,
+    "win": 0.44,
+    "maxdd": 498.93
+   },
+   "years": {
+    "2020": {
+     "n": 19,
+     "sum": 198.09,
+     "mean": 10.426,
+     "win": 0.684,
+     "maxdd": 62.63
+    },
+    "2021": {
+     "n": 124,
+     "sum": 667.52,
+     "mean": 5.383,
+     "win": 0.476,
+     "maxdd": 120.94
+    },
+    "2022": {
+     "n": 94,
+     "sum": 24.73,
+     "mean": 0.263,
+     "win": 0.372,
+     "maxdd": 280.95
+    },
+    "2023": {
+     "n": 114,
+     "sum": 105.71,
+     "mean": 0.927,
+     "win": 0.439,
+     "maxdd": 193.75
+    },
+    "2024": {
+     "n": 130,
+     "sum": 17.78,
+     "mean": 0.137,
+     "win": 0.392,
+     "maxdd": 286.27
+    },
+    "2025": {
+     "n": 98,
+     "sum": 145.54,
+     "mean": 1.485,
+     "win": 0.48,
+     "maxdd": 107.41
+    },
+    "2026": {
+     "n": 80,
+     "sum": 258.47,
+     "mean": 3.231,
+     "win": 0.588,
+     "maxdd": 47.36
+    }
+   },
+   "regimes": {
+    "bull": {
+     "n": 271,
+     "sum": 1276.79,
+     "mean": 4.711,
+     "win": 0.502,
+     "maxdd": 170.39
+    },
+    "range": {
+     "n": 291,
+     "sum": 104.08,
+     "mean": 0.358,
+     "win": 0.43,
+     "maxdd": 251.68
+    },
+    "bear": {
+     "n": 97,
+     "sum": 36.97,
+     "mean": 0.381,
+     "win": 0.423,
+     "maxdd": 228.92
+    }
+   },
+   "p_vs_baselines": 0.0198,
+   "checks": {
+    "n100": true,
+    "net_x4": true,
+    "regimes_2of3": true,
+    "years_60pct": true,
+    "beats_bh": true,
+    "p05": true,
+    "dd30": false
+   },
+   "verdict": "NOT PROVEN"
+  },
+  "x1d-3": {
+   "tf": "1d",
+   "benchmark": false,
+   "full_cost": {
+    "n": 899,
+    "sum": 1011.71,
+    "mean": 1.125,
+    "win": 0.521,
+    "maxdd": 333.27
+   },
+   "x4_cost": {
+    "n": 888,
+    "sum": 527.15,
+    "mean": 0.594,
+    "win": 0.523,
+    "maxdd": 402.28
+   },
+   "years": {
+    "2020": {
+     "n": 32,
+     "sum": -16.67,
+     "mean": -0.521,
+     "win": 0.531,
+     "maxdd": 78.87
+    },
+    "2021": {
+     "n": 173,
+     "sum": 363.31,
+     "mean": 2.1,
+     "win": 0.538,
+     "maxdd": 145.12
+    },
+    "2022": {
+     "n": 121,
+     "sum": 71.55,
+     "mean": 0.591,
+     "win": 0.471,
+     "maxdd": 207.82
+    },
+    "2023": {
+     "n": 143,
+     "sum": 70.01,
+     "mean": 0.49,
+     "win": 0.51,
+     "maxdd": 155.03
+    },
+    "2024": {
+     "n": 167,
+     "sum": 67.63,
+     "mean": 0.405,
+     "win": 0.491,
+     "maxdd": 192.87
+    },
+    "2025": {
+     "n": 136,
+     "sum": 274.58,
+     "mean": 2.019,
+     "win": 0.559,
+     "maxdd": 68.72
+    },
+    "2026": {
+     "n": 127,
+     "sum": 181.31,
+     "mean": 1.428,
+     "win": 0.551,
+     "maxdd": 92.66
+    }
+   },
+   "regimes": {
+    "bull": {
+     "n": 385,
+     "sum": 561.78,
+     "mean": 1.459,
+     "win": 0.527,
+     "maxdd": 166.95
+    },
+    "range": {
+     "n": 384,
+     "sum": 447.51,
+     "mean": 1.165,
+     "win": 0.534,
+     "maxdd": 115.69
+    },
+    "bear": {
+     "n": 130,
+     "sum": 2.42,
+     "mean": 0.019,
+     "win": 0.462,
+     "maxdd": 264.88
+    }
+   },
+   "p_vs_baselines": 0.0396,
+   "checks": {
+    "n100": true,
+    "net_x4": true,
+    "regimes_2of3": true,
+    "years_60pct": true,
+    "beats_bh": true,
+    "p05": true,
+    "dd30": false
+   },
+   "verdict": "NOT PROVEN"
+  },
+  "x1d-4": {
+   "tf": "1d",
+   "benchmark": false,
+   "full_cost": {
+    "n": 616,
+    "sum": 1387.01,
+    "mean": 2.252,
+    "win": 0.445,
+    "maxdd": 314.52
+   },
+   "x4_cost": {
+    "n": 616,
+    "sum": 1017.39,
+    "mean": 1.652,
+    "win": 0.432,
+    "maxdd": 417.9
+   },
+   "years": {
+    "2020": {
+     "n": 18,
+     "sum": 76.19,
+     "mean": 4.233,
+     "win": 0.5,
+     "maxdd": 48.29
+    },
+    "2021": {
+     "n": 118,
+     "sum": 788.45,
+     "mean": 6.682,
+     "win": 0.508,
+     "maxdd": 112.69
+    },
+    "2022": {
+     "n": 85,
+     "sum": 71.82,
+     "mean": 0.845,
+     "win": 0.424,
+     "maxdd": 200.85
+    },
+    "2023": {
+     "n": 107,
+     "sum": 196.76,
+     "mean": 1.839,
+     "win": 0.43,
+     "maxdd": 121.79
+    },
+    "2024": {
+     "n": 120,
+     "sum": -127.55,
+     "mean": -1.063,
+     "win": 0.3,
+     "maxdd": 314.52
+    },
+    "2025": {
+     "n": 94,
+     "sum": 97.58,
+     "mean": 1.038,
+     "win": 0.468,
+     "maxdd": 136.59
+    },
+    "2026": {
+     "n": 74,
+     "sum": 283.76,
+     "mean": 3.835,
+     "win": 0.581,
+     "maxdd": 59.17
+    }
+   },
+   "regimes": {
+    "bull": {
+     "n": 259,
+     "sum": 1198.12,
+     "mean": 4.626,
+     "win": 0.459,
+     "maxdd": 137.19
+    },
+    "range": {
+     "n": 269,
+     "sum": 37.29,
+     "mean": 0.139,
+     "win": 0.416,
+     "maxdd": 256.85
+    },
+    "bear": {
+     "n": 88,
+     "sum": 151.6,
+     "mean": 1.723,
+     "win": 0.489,
+     "maxdd": 160.81
+    }
+   },
+   "p_vs_baselines": 0.0198,
+   "checks": {
+    "n100": true,
+    "net_x4": true,
+    "regimes_2of3": true,
+    "years_60pct": true,
+    "beats_bh": true,
+    "p05": true,
+    "dd30": false
+   },
+   "verdict": "NOT PROVEN"
+  },
+  "x4h-1": {
+   "tf": "4h",
+   "benchmark": false,
+   "full_cost": {
+    "n": 1063,
+    "sum": 1206.31,
+    "mean": 1.135,
+    "win": 0.429,
+    "maxdd": 260.36
+   },
+   "x4_cost": {
+    "n": 1060,
+    "sum": 590.7,
+    "mean": 0.557,
+    "win": 0.423,
+    "maxdd": 394.02
+   },
+   "years": {
+    "2020": {
+     "n": 54,
+     "sum": 184.01,
+     "mean": 3.408,
+     "win": 0.5,
+     "maxdd": 74.03
+    },
+    "2021": {
+     "n": 168,
+     "sum": 635.34,
+     "mean": 3.782,
+     "win": 0.5,
+     "maxdd": 154.07
+    },
+    "2022": {
+     "n": 159,
+     "sum": 142.59,
+     "mean": 0.897,
+     "win": 0.409,
+     "maxdd": 194.24
+    },
+    "2023": {
+     "n": 179,
+     "sum": 154.87,
+     "mean": 0.865,
+     "win": 0.43,
+     "maxdd": 174.58
+    },
+    "2024": {
+     "n": 171,
+     "sum": -44.22,
+     "mean": -0.259,
+     "win": 0.392,
+     "maxdd": 260.36
+    },
+    "2025": {
+     "n": 181,
+     "sum": 52.95,
+     "mean": 0.293,
+     "win": 0.42,
+     "maxdd": 107.3
+    },
+    "2026": {
+     "n": 151,
+     "sum": 80.77,
+     "mean": 0.535,
+     "win": 0.397,
+     "maxdd": 172.31
+    }
+   },
+   "regimes": {
+    "range": {
+     "n": 488,
+     "sum": 151.86,
+     "mean": 0.311,
+     "win": 0.418,
+     "maxdd": 170.23
+    },
+    "bull": {
+     "n": 390,
+     "sum": 1055.29,
+     "mean": 2.706,
+     "win": 0.469,
+     "maxdd": 185.11
+    },
+    "bear": {
+     "n": 185,
+     "sum": -0.84,
+     "mean": -0.005,
+     "win": 0.373,
+     "maxdd": 215.67
+    }
+   },
+   "p_vs_baselines": 0.0594,
+   "checks": {
+    "n100": true,
+    "net_x4": true,
+    "regimes_2of3": true,
+    "years_60pct": true,
+    "beats_bh": true,
+    "p05": false,
+    "dd30": false
+   },
+   "verdict": "NOT PROVEN"
+  },
+  "x4h-2": {
+   "tf": "4h",
+   "benchmark": false,
+   "full_cost": {
+    "n": 1396,
+    "sum": 1047.57,
+    "mean": 0.75,
+    "win": 0.426,
+    "maxdd": 271.64
+   },
+   "x4_cost": {
+    "n": 1355,
+    "sum": 226.88,
+    "mean": 0.167,
+    "win": 0.425,
+    "maxdd": 497.54
+   },
+   "years": {
+    "2020": {
+     "n": 81,
+     "sum": 75.34,
+     "mean": 0.93,
+     "win": 0.457,
+     "maxdd": 107.26
+    },
+    "2021": {
+     "n": 235,
+     "sum": 537.72,
+     "mean": 2.288,
+     "win": 0.447,
+     "maxdd": 140.12
+    },
+    "2022": {
+     "n": 212,
+     "sum": 108.95,
+     "mean": 0.514,
+     "win": 0.429,
+     "maxdd": 180.3
+    },
+    "2023": {
+     "n": 213,
+     "sum": 72.76,
+     "mean": 0.342,
+     "win": 0.427,
+     "maxdd": 108.65
+    },
+    "2024": {
+     "n": 243,
+     "sum": 32.03,
+     "mean": 0.132,
+     "win": 0.399,
+     "maxdd": 271.64
+    },
+    "2025": {
+     "n": 227,
+     "sum": 16.08,
+     "mean": 0.071,
+     "win": 0.401,
+     "maxdd": 148.06
+    },
+    "2026": {
+     "n": 185,
+     "sum": 204.7,
+     "mean": 1.106,
+     "win": 0.449,
+     "maxdd": 99.51
+    }
+   },
+   "regimes": {
+    "range": {
+     "n": 613,
+     "sum": 219.01,
+     "mean": 0.357,
+     "win": 0.431,
+     "maxdd": 216.29
+    },
+    "bull": {
+     "n": 561,
+     "sum": 824.27,
+     "mean": 1.469,
+     "win": 0.44,
+     "maxdd": 209.38
+    },
+    "bear": {
+     "n": 222,
+     "sum": 4.29,
+     "mean": 0.019,
+     "win": 0.378,
+     "maxdd": 203.63
+    }
+   },
+   "p_vs_baselines": 0.0099,
+   "checks": {
+    "n100": true,
+    "net_x4": true,
+    "regimes_2of3": true,
+    "years_60pct": true,
+    "beats_bh": true,
+    "p05": true,
+    "dd30": false
+   },
+   "verdict": "NOT PROVEN"
+  },
+  "e-tp91ix4h0": {
+   "tf": "4h",
+   "benchmark": false,
+   "full_cost": {
+    "n": 1089,
+    "sum": 1255.58,
+    "mean": 1.153,
+    "win": 0.471,
+    "maxdd": 266.2
+   },
+   "x4_cost": {
+    "n": 1080,
+    "sum": 616.99,
+    "mean": 0.571,
+    "win": 0.458,
+    "maxdd": 359.04
+   },
+   "years": {
+    "2020": {
+     "n": 52,
+     "sum": 152.17,
+     "mean": 2.926,
+     "win": 0.519,
+     "maxdd": 60.81
+    },
+    "2021": {
+     "n": 176,
+     "sum": 593.48,
+     "mean": 3.372,
+     "win": 0.511,
+     "maxdd": 132.18
+    },
+    "2022": {
+     "n": 165,
+     "sum": 42.27,
+     "mean": 0.256,
+     "win": 0.436,
+     "maxdd": 266.2
+    },
+    "2023": {
+     "n": 183,
+     "sum": 166.81,
+     "mean": 0.912,
+     "win": 0.481,
+     "maxdd": 130.86
+    },
+    "2024": {
+     "n": 177,
+     "sum": 29.45,
+     "mean": 0.166,
+     "win": 0.424,
+     "maxdd": 257.99
+    },
+    "2025": {
+     "n": 183,
+     "sum": 78.34,
+     "mean": 0.428,
+     "win": 0.459,
+     "maxdd": 119.83
+    },
+    "2026": {
+     "n": 153,
+     "sum": 193.05,
+     "mean": 1.262,
+     "win": 0.503,
+     "maxdd": 125.49
+    }
+   },
+   "regimes": {
+    "range": {
+     "n": 495,
+     "sum": 160.94,
+     "mean": 0.325,
+     "win": 0.463,
+     "maxdd": 246.27
+    },
+    "bull": {
+     "n": 402,
+     "sum": 1062.86,
+     "mean": 2.644,
+     "win": 0.502,
+     "maxdd": 173.35
+    },
+    "bear": {
+     "n": 192,
+     "sum": 31.79,
+     "mean": 0.166,
+     "win": 0.427,
+     "maxdd": 165.51
+    }
+   },
+   "p_vs_baselines": 0.0594,
+   "checks": {
+    "n100": true,
+    "net_x4": true,
+    "regimes_2of3": true,
+    "years_60pct": true,
+    "beats_bh": true,
+    "p05": false,
+    "dd30": false
+   },
+   "verdict": "NOT PROVEN"
+  },
+  "bench-trend-1d": {
+   "tf": "1d",
+   "benchmark": true,
+   "full_cost": {
+    "n": 854,
+    "sum": 1378.51,
+    "mean": 1.614,
+    "win": 0.413,
+    "maxdd": 375.59
+   },
+   "x4_cost": {
+    "n": 854,
+    "sum": 866.1,
+    "mean": 1.014,
+    "win": 0.399,
+    "maxdd": 545.73
+   },
+   "years": {
+    "2020": {
+     "n": 30,
+     "sum": 130.34,
+     "mean": 4.345,
+     "win": 0.533,
+     "maxdd": 89.94
+    },
+    "2021": {
+     "n": 167,
+     "sum": 911.59,
+     "mean": 5.459,
+     "win": 0.497,
+     "maxdd": 140.83
+    },
+    "2022": {
+     "n": 118,
+     "sum": -25.02,
+     "mean": -0.212,
+     "win": 0.39,
+     "maxdd": 259.77
+    },
+    "2023": {
+     "n": 153,
+     "sum": 91.67,
+     "mean": 0.599,
+     "win": 0.353,
+     "maxdd": 143.61
+    },
+    "2024": {
+     "n": 158,
+     "sum": -93.86,
+     "mean": -0.594,
+     "win": 0.342,
+     "maxdd": 254.48
+    },
+    "2025": {
+     "n": 121,
+     "sum": 143.3,
+     "mean": 1.184,
+     "win": 0.413,
+     "maxdd": 142.11
+    },
+    "2026": {
+     "n": 107,
+     "sum": 220.48,
+     "mean": 2.061,
+     "win": 0.467,
+     "maxdd": 59.46
+    }
+   },
+   "regimes": {
+    "bull": {
+     "n": 377,
+     "sum": 1143.87,
+     "mean": 3.034,
+     "win": 0.435,
+     "maxdd": 132.38
+    },
+    "range": {
+     "n": 363,
+     "sum": 164.31,
+     "mean": 0.453,
+     "win": 0.377,
+     "maxdd": 207.75
+    },
+    "bear": {
+     "n": 114,
+     "sum": 70.33,
+     "mean": 0.617,
+     "win": 0.456,
+     "maxdd": 205.79
+    }
+   },
+   "p_vs_baselines": 0.0297,
+   "checks": {
+    "n100": true,
+    "net_x4": true,
+    "regimes_2of3": true,
+    "years_60pct": true,
+    "beats_bh": true,
+    "p05": true,
+    "dd30": false
+   },
+   "verdict": "NOT PROVEN"
+  },
+  "bench-trend-4h": {
+   "tf": "4h",
+   "benchmark": true,
+   "full_cost": {
+    "n": 4437,
+    "sum": -405.08,
+    "mean": -0.091,
+    "win": 0.366,
+    "maxdd": 751.33
+   },
+   "x4_cost": {
+    "n": 3957,
+    "sum": -2814.82,
+    "mean": -0.711,
+    "win": 0.317,
+    "maxdd": 2815.36
+   },
+   "years": {
+    "2020": {
+     "n": 230,
+     "sum": -9.42,
+     "mean": -0.041,
+     "win": 0.391,
+     "maxdd": 72.25
+    },
+    "2021": {
+     "n": 864,
+     "sum": 49.36,
+     "mean": 0.057,
+     "win": 0.4,
+     "maxdd": 269.2
+    },
+    "2022": {
+     "n": 608,
+     "sum": -156.6,
+     "mean": -0.258,
+     "win": 0.337,
+     "maxdd": 239.12
+    },
+    "2023": {
+     "n": 713,
+     "sum": -80.02,
+     "mean": -0.112,
+     "win": 0.365,
+     "maxdd": 226.19
+    },
+    "2024": {
+     "n": 769,
+     "sum": -133.32,
+     "mean": -0.173,
+     "win": 0.352,
+     "maxdd": 234.46
+    },
+    "2025": {
+     "n": 694,
+     "sum": -81.83,
+     "mean": -0.118,
+     "win": 0.357,
+     "maxdd": 134.03
+    },
+    "2026": {
+     "n": 559,
+     "sum": 6.75,
+     "mean": 0.012,
+     "win": 0.361,
+     "maxdd": 142.27
+    }
+   },
+   "regimes": {
+    "range": {
+     "n": 1913,
+     "sum": -332.08,
+     "mean": -0.174,
+     "win": 0.344,
+     "maxdd": 421.41
+    },
+    "bull": {
+     "n": 1871,
+     "sum": 36.76,
+     "mean": 0.02,
+     "win": 0.382,
+     "maxdd": 297.39
+    },
+    "bear": {
+     "n": 653,
+     "sum": -109.76,
+     "mean": -0.168,
+     "win": 0.381,
+     "maxdd": 175.9
+    }
+   },
+   "p_vs_baselines": null,
+   "checks": {
+    "n100": true,
+    "net_x4": false,
+    "regimes_2of3": false,
+    "years_60pct": false,
+    "beats_bh": false,
+    "p05": false,
+    "dd30": false
+   },
+   "verdict": "NOT PROVEN"
+  }
+ }
+}

@@ -33,7 +33,11 @@ only after paper execution matches the backtest.
 - Paper execution must match the backtest before any real-money discussion; any real amount must be
   small and separately, explicitly approved by the user. (General information, not investment advice.)
 
-## STATUS: STOPPED same day (2026-12-02 ~07:44 EET)
+## STATUS: STOPPED then RESTORED same day (2026-12-02 ~07:45 EET)
+
+Restored per user instruction ("رجع اللي عملته ده"): the daily wake was recreated with the same schedule, trigger and prompt (new wake id), and daily processing continues from the existing state file (last_processed 2026-12-01). Original stop note kept below for the record.
+
+### Earlier stop note (superseded)
 
 User instruction (WhatsApp, relayed via main): close the new paper trades; the live bot's paper trades
 are the better ones and all stay. So this paper run was dismantled after one processed close

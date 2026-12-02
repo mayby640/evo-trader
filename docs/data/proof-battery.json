@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-02T00:01:55.733Z",
+ "generated": "2026-12-02T00:19:40.904Z",
  "quick": false,
  "universe": [
   "BTCUSDT",
@@ -41,6 +41,16 @@
     "mean": 1.552,
     "win": 0.44,
     "maxdd": 498.93
+   },
+   "equity_x1": {
+    "equity": 4.784,
+    "maxdd_pct": 39.99,
+    "size_frac": 0.12
+   },
+   "equity_x4": {
+    "equity": 2.979,
+    "maxdd_pct": 45.68,
+    "size_frac": 0.12
    },
    "years": {
     "2020": {
@@ -145,6 +155,16 @@
     "win": 0.523,
     "maxdd": 402.28
    },
+   "equity_x1": {
+    "equity": 1.802,
+    "maxdd_pct": 18.62,
+    "size_frac": 0.061
+   },
+   "equity_x4": {
+    "equity": 1.341,
+    "maxdd_pct": 21.98,
+    "size_frac": 0.061
+   },
    "years": {
     "2020": {
      "n": 32,
@@ -227,9 +247,9 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": true,
-    "dd30": false
+    "dd30": true
    },
-   "verdict": "NOT PROVEN"
+   "verdict": "PASS"
   },
   "x1d-4": {
    "tf": "1d",
@@ -247,6 +267,16 @@
     "mean": 1.652,
     "win": 0.432,
     "maxdd": 417.9
+   },
+   "equity_x1": {
+    "equity": 4.636,
+    "maxdd_pct": 31.87,
+    "size_frac": 0.12
+   },
+   "equity_x4": {
+    "equity": 2.978,
+    "maxdd_pct": 41.18,
+    "size_frac": 0.12
    },
    "years": {
     "2020": {
@@ -351,6 +381,16 @@
     "win": 0.423,
     "maxdd": 394.02
    },
+   "equity_x1": {
+    "equity": 3.738,
+    "maxdd_pct": 27.32,
+    "size_frac": 0.12
+   },
+   "equity_x4": {
+    "equity": 1.786,
+    "maxdd_pct": 39.39,
+    "size_frac": 0.12
+   },
    "years": {
     "2020": {
      "n": 54,
@@ -433,7 +473,7 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": false,
-    "dd30": false
+    "dd30": true
    },
    "verdict": "NOT PROVEN"
   },
@@ -453,6 +493,16 @@
     "mean": 0.167,
     "win": 0.425,
     "maxdd": 497.54
+   },
+   "equity_x1": {
+    "equity": 3.083,
+    "maxdd_pct": 28.35,
+    "size_frac": 0.12
+   },
+   "equity_x4": {
+    "equity": 1.152,
+    "maxdd_pct": 47.5,
+    "size_frac": 0.12
    },
    "years": {
     "2020": {
@@ -536,9 +586,9 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": true,
-    "dd30": false
+    "dd30": true
    },
-   "verdict": "NOT PROVEN"
+   "verdict": "PASS"
   },
   "e-tp91ix4h0": {
    "tf": "4h",
@@ -556,6 +606,16 @@
     "mean": 0.571,
     "win": 0.458,
     "maxdd": 359.04
+   },
+   "equity_x1": {
+    "equity": 3.957,
+    "maxdd_pct": 27.68,
+    "size_frac": 0.12
+   },
+   "equity_x4": {
+    "equity": 1.838,
+    "maxdd_pct": 36.05,
+    "size_frac": 0.12
    },
    "years": {
     "2020": {
@@ -639,7 +699,7 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": false,
-    "dd30": false
+    "dd30": true
    },
    "verdict": "NOT PROVEN"
   },
@@ -659,6 +719,16 @@
     "mean": 1.014,
     "win": 0.399,
     "maxdd": 545.73
+   },
+   "equity_x1": {
+    "equity": 1.5,
+    "maxdd_pct": 10.72,
+    "size_frac": 0.03
+   },
+   "equity_x4": {
+    "equity": 1.287,
+    "maxdd_pct": 15.24,
+    "size_frac": 0.03
    },
    "years": {
     "2020": {
@@ -742,9 +812,9 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": true,
-    "dd30": false
+    "dd30": true
    },
-   "verdict": "NOT PROVEN"
+   "verdict": "PASS"
   },
   "bench-trend-4h": {
    "tf": "4h",
@@ -762,6 +832,16 @@
     "mean": -0.711,
     "win": 0.317,
     "maxdd": 2815.36
+   },
+   "equity_x1": {
+    "equity": 0.882,
+    "maxdd_pct": 20.4,
+    "size_frac": 0.03
+   },
+   "equity_x4": {
+    "equity": 0.428,
+    "maxdd_pct": 57.21,
+    "size_frac": 0.03
    },
    "years": {
     "2020": {
@@ -845,7 +925,7 @@
     "years_60pct": false,
     "beats_bh": false,
     "p05": false,
-    "dd30": false
+    "dd30": true
    },
    "verdict": "NOT PROVEN"
   }

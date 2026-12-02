@@ -1,0 +1,18 @@
+{
+ "day": "2026-12-02",
+ "steps": {
+  "gate": {
+   "ok": false,
+   "out": "GATE FAIL\natr_breakout: never votes (always 0)\n"
+  }
+ },
+ "dry_run": false,
+ "proposal": {
+  "name": "atr_breakout",
+  "provider": "groq",
+  "rationale": "أداة الانفجار بناءً على متوسط المدى الحقيقي (ATR) تلتقط تحركات السعر القوية عندما يتجاوز السعر مستويات الدعم أو المقاومة مع مراعاة التقلب الحالي. تساعد هذه الإستراتيجية في تحديد فرص الشراء أو البيع في أسواق العملات الرقمية ذات الاتجاهات المتقلبة.",
+  "code": "export default {\n  defaults: { atr_breakout_atr_period: 14, atr_breakout_mult: 2 },\n  bounds: { atr_breakout_atr_period: [5, 60], atr_breakout_mult: [1, 5] },\n  vote(p, x, ind) {\n    const per = p.atr_breakout_atr_period;\n    const mult = p.atr_breakout_mult;\n    const atr = ind.atr(x.h, x.l, x.c, per);\n    if (atr === null) return 0;\n    // recent high/low over the same period\n    let high = -Infinity, low = Infinity;\n    for (let i = x.h.length - per; i < x.h.length; i++) {\n      const h = x.h[i];\n      const l = x.l[i];\n      if (h === null || l === null) return 0;\n      if (h > high) high = h;\n      if (l < low) low = l;\n    }\n    const lastClose = ind.last(x.c);\n    if (lastClose === null) return 0;\n    const up = high + atr * mult;\n    const down = low - atr * mult;\n    if (lastClose > up) return 1;\n    if (lastClose < down) return -1;\n    return 0;\n  }\n};"
+ },
+ "status": "rejected",
+ "why": "failed: gate"
+}

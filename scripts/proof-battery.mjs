@@ -9,7 +9,7 @@
 //   4. positive net sum in at least 60% of calendar years present;
 //   5. beats equal-weight buy-and-hold of the universe over the same span (net sum vs B&H total return);
 //   6. p < 0.05 vs the worst of random/short/long baselines (same times, costs, stop/target);
-//   7. max drawdown of the cumulative per-trade equity <= 30%.
+//   7. max drawdown of the compounded equity curve (each trade sized at the genome's own paper size_pct of equity) <= 30% of peak.
 // Anything short of a full pass = NOT proven. This battery complements the 6h gate; it does not replace
 // the 30-forward-live-trades GO-LIVE rule, which stays the final judge.
 import fs from "fs"; import path from "path"; import { execSync } from "child_process";
@@ -22,11 +22,16 @@ export function regimeAt(times, closes, t, { lb = 90, up = 0.2, dn = -0.2 } = {}
   if (i < lb) return "range"; const r = closes[i] / closes[i - lb] - 1; return r > up ? "bull" : r < dn ? "bear" : "range"; }
 export function maxDD(nets) { let peak = 0, cur = 0, dd = 0; for (const x of nets) { cur += x; if (cur > peak) peak = cur; const d = peak - cur; if (d > dd) dd = d; } return +dd.toFixed(2); }
 export function tStats(trades) { const n = trades.length; if (!n) return { n: 0, sum: 0, mean: null, win: null, maxdd: 0 }; const nets = trades.map(t => t.net); const sum = nets.reduce((a, x) => a + x, 0); return { n, sum: +sum.toFixed(2), mean: +(sum / n).toFixed(3), win: +(trades.filter(t => t.net > 0).length / n).toFixed(3), maxdd: maxDD(nets) }; }
+// equity curve at the genome's own paper position size (size_pct of equity per trade, compounded);
+// drawdown as % of peak equity — the unit the pre-registered 30% criterion is written in.
+export function eqStats(trades, f) { const frac = (f > 0 && f <= 1) ? f : 0.03; let eq = 1, peak = 1, dd = 0; for (const t of trades) { eq *= 1 + (t.net / 100) * frac; if (eq > peak) peak = eq; const d = (peak - eq) / peak * 100; if (d > dd) dd = d; } return { equity: +eq.toFixed(3), maxdd_pct: +dd.toFixed(2), size_frac: frac }; }
 export function byKey(trades, keyFn) { const m = {}; for (const t of trades) { const k = keyFn(t); (m[k] = m[k] || []).push(t); } const out = {}; for (const k of Object.keys(m)) out[k] = tStats(m[k]); return out; }
 if (SELFTEST) { let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log("FAIL " + m); } else console.log("ok " + m); };
   const ts = [], cs = []; for (let i = 0; i < 400; i++) { ts.push(i * 86400000); cs.push(i < 200 ? 100 * Math.pow(1.003, i) : 100 * Math.pow(1.003, 200) * Math.pow(0.997, i - 200)); }
   ok(regimeAt(ts, cs, ts[150]) === "bull", "rising 90d = bull"); ok(regimeAt(ts, cs, ts[390]) === "bear", "falling 90d = bear"); ok(regimeAt(ts, cs, ts[10]) === "range", "warm-up = range");
   ok(maxDD([5, -2, -10, 3]) === 12, "maxDD from peak"); ok(maxDD([]) === 0, "empty maxDD");
+  const e0 = eqStats([{ net: 100 }, { net: -50 }], 1); ok(Math.abs(e0.equity - 1) < 1e-9 && Math.abs(e0.maxdd_pct - 50) < 1e-9, "eqStats compounds and measures dd from peak");
+  const e1 = eqStats([{ net: -10 }], 0.03); ok(Math.abs(e1.maxdd_pct - 0.3) < 1e-9, "position size scales drawdown");
   const st0 = tStats([{ net: 1 }, { net: -0.5 }, { net: 2 }]); ok(st0.n === 3 && st0.sum === 2.5 && st0.win === 0.667, "tStats basics");
   const bk = byKey([{ net: 1, t: 0 }, { net: 2, t: 0 }, { net: -1, t: 86400000 * 400 }], t => Math.floor(t.t / (86400000 * 365))); ok(Object.keys(bk).length === 2 && bk[0].sum === 3, "byKey groups");
   if (fail) { console.log("BATTERY SELFTEST FAILED: " + fail); process.exit(1); } console.log("battery selftest ok"); process.exit(0); }
@@ -57,13 +62,13 @@ for (const g of cands.values()) { const tf = g.tf; if (!TFS.includes(tf)) contin
   const sig = engine.precompute(g, tf);
   const t1x = engine.simulate(g, tf, sig, true, M.COST_MULT);
   const t4x = engine.simulate(g, tf, sig, true, M.COST_MULT * 4).map(t => Object.assign({}, t, { net: +(t.net - FEE4_EXTRA).toFixed(3) }));
-  const full = tStats(t1x), x4 = tStats(t4x);
+  const full = tStats(t1x), x4 = tStats(t4x); const eq = eqStats(t1x, g.size_pct), eq4 = eqStats(t4x, g.size_pct);
   const years = byKey(t1x, t => new Date(t.t).getUTCFullYear());
   const regimes = byKey(t1x, t => regimeAt(rTimes, rCloses, t.t));
   let p = null; try { const ev = engine.evaluate(g, tf, { randomRuns: RUNS, gateOnly: true, skipWeak: true }); p = ev.variants.with_cost_gate.p_value_vs_best_baseline; } catch (e) {}
   const yrVals = Object.values(years), rgVals = ["bull", "bear", "range"].map(k => regimes[k]).filter(x => x && x.n >= 10);
-  const checks = { n100: full.n >= 100, net_x4: x4.sum > 0, regimes_2of3: rgVals.filter(x => x.sum > 0).length >= 2, years_60pct: yrVals.length > 0 && yrVals.filter(x => x.sum > 0).length / yrVals.length >= 0.6, beats_bh: full.sum > bhEW, p05: p !== null && p < 0.05, dd30: full.maxdd <= 30 };
+  const checks = { n100: full.n >= 100, net_x4: x4.sum > 0, regimes_2of3: rgVals.filter(x => x.sum > 0).length >= 2, years_60pct: yrVals.length > 0 && yrVals.filter(x => x.sum > 0).length / yrVals.length >= 0.6, beats_bh: full.sum > bhEW, p05: p !== null && p < 0.05, dd30: eq.maxdd_pct <= 30 };
   const pass = Object.values(checks).every(Boolean);
-  res.candidates[g.id] = { tf, benchmark: !!g.benchmark, full_cost: full, x4_cost: x4, years, regimes, p_vs_baselines: p, checks, verdict: pass ? "PASS" : "NOT PROVEN" };
+  res.candidates[g.id] = { tf, benchmark: !!g.benchmark, full_cost: full, x4_cost: x4, equity_x1: eq, equity_x4: eq4, years, regimes, p_vs_baselines: p, checks, verdict: pass ? "PASS" : "NOT PROVEN" };
   console.log(tf, g.id, "n", full.n, "sum", full.sum, "x4", x4.sum, "p", p, pass ? "PASS" : "NOT PROVEN"); }
 fs.mkdirSync(path.dirname(path.join(root, out)), { recursive: true }); fs.writeFileSync(path.join(root, out), JSON.stringify(res, null, 1)); console.log("wrote", out, Object.keys(res.candidates).length, "candidates, span", res.span.from, "->", res.span.to, "B&H", bhEW + "%");

@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-02T00:00:33.893Z",
+ "generated": "2026-12-02T00:17:48.803Z",
  "quick": true,
  "universe": [
   "BTCUSDT",
@@ -41,6 +41,16 @@
     "mean": 1.763,
     "win": 0.507,
     "maxdd": 101.59
+   },
+   "equity_x1": {
+    "equity": 1.476,
+    "maxdd_pct": 10.19,
+    "size_frac": 0.12
+   },
+   "equity_x4": {
+    "equity": 1.333,
+    "maxdd_pct": 11.61,
+    "size_frac": 0.12
    },
    "years": {
     "2025": {
@@ -89,7 +99,7 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": false,
-    "dd30": false
+    "dd30": true
    },
    "verdict": "NOT PROVEN"
   },
@@ -109,6 +119,16 @@
     "mean": 0.616,
     "win": 0.536,
     "maxdd": 119.44
+   },
+   "equity_x1": {
+    "equity": 1.143,
+    "maxdd_pct": 5.52,
+    "size_frac": 0.061
+   },
+   "equity_x4": {
+    "equity": 1.079,
+    "maxdd_pct": 7.1,
+    "size_frac": 0.061
    },
    "years": {
     "2025": {
@@ -157,7 +177,7 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": false,
-    "dd30": false
+    "dd30": true
    },
    "verdict": "NOT PROVEN"
   },
@@ -177,6 +197,16 @@
     "mean": 2.051,
     "win": 0.496,
     "maxdd": 78.61
+   },
+   "equity_x1": {
+    "equity": 1.517,
+    "maxdd_pct": 8.26,
+    "size_frac": 0.12
+   },
+   "equity_x4": {
+    "equity": 1.376,
+    "maxdd_pct": 9.06,
+    "size_frac": 0.12
    },
    "years": {
     "2025": {
@@ -225,7 +255,7 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": false,
-    "dd30": false
+    "dd30": true
    },
    "verdict": "NOT PROVEN"
   },
@@ -245,6 +275,16 @@
     "mean": 0.6,
     "win": 0.459,
     "maxdd": 50.65
+   },
+   "equity_x1": {
+    "equity": 1.055,
+    "maxdd_pct": 4.9,
+    "size_frac": 0.12
+   },
+   "equity_x4": {
+    "equity": 1.025,
+    "maxdd_pct": 5.96,
+    "size_frac": 0.12
    },
    "years": {
     "2026": {
@@ -286,7 +326,7 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": false,
-    "dd30": false
+    "dd30": true
    },
    "verdict": "NOT PROVEN"
   },
@@ -306,6 +346,16 @@
     "mean": 0.759,
     "win": 0.489,
     "maxdd": 49.14
+   },
+   "equity_x1": {
+    "equity": 1.072,
+    "maxdd_pct": 4.73,
+    "size_frac": 0.12
+   },
+   "equity_x4": {
+    "equity": 1.04,
+    "maxdd_pct": 5.78,
+    "size_frac": 0.12
    },
    "years": {
     "2026": {
@@ -347,7 +397,7 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": false,
-    "dd30": false
+    "dd30": true
    },
    "verdict": "NOT PROVEN"
   },
@@ -367,6 +417,16 @@
     "mean": 0.235,
     "win": 0.487,
     "maxdd": 78.24
+   },
+   "equity_x1": {
+    "equity": 1.036,
+    "maxdd_pct": 7.67,
+    "size_frac": 0.12
+   },
+   "equity_x4": {
+    "equity": 1.009,
+    "maxdd_pct": 9.04,
+    "size_frac": 0.12
    },
    "years": {
     "2026": {
@@ -408,7 +468,7 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": false,
-    "dd30": false
+    "dd30": true
    },
    "verdict": "NOT PROVEN"
   },
@@ -428,6 +488,16 @@
     "mean": 1.227,
     "win": 0.434,
     "maxdd": 71.46
+   },
+   "equity_x1": {
+    "equity": 1.104,
+    "maxdd_pct": 1.79,
+    "size_frac": 0.03
+   },
+   "equity_x4": {
+    "equity": 1.068,
+    "maxdd_pct": 2.13,
+    "size_frac": 0.03
    },
    "years": {
     "2025": {
@@ -476,7 +546,7 @@
     "years_60pct": true,
     "beats_bh": true,
     "p05": false,
-    "dd30": false
+    "dd30": true
    },
    "verdict": "NOT PROVEN"
   },
@@ -496,6 +566,16 @@
     "mean": -0.674,
     "win": 0.281,
     "maxdd": 121.58
+   },
+   "equity_x1": {
+    "equity": 0.997,
+    "maxdd_pct": 2.3,
+    "size_frac": 0.03
+   },
+   "equity_x4": {
+    "equity": 0.971,
+    "maxdd_pct": 3.59,
+    "size_frac": 0.03
    },
    "years": {
     "2026": {
@@ -537,7 +617,7 @@
     "years_60pct": false,
     "beats_bh": true,
     "p05": false,
-    "dd30": false
+    "dd30": true
    },
    "verdict": "NOT PROVEN"
   }

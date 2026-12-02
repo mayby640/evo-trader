@@ -1,0 +1,34 @@
+name: proof-battery
+
+on:
+  schedule:
+    - cron: "13 4 * * 1" # weekly, Monday 04:13 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: evo-proof-battery
+  cancel-in-progress: false
+
+jobs:
+  battery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: battery math selftest
+        run: node scripts/proof-battery.mjs --selftest
+      - name: full-history proof battery (public Binance data)
+        run: node scripts/proof-battery.mjs --runs 100
+      - name: commit result
+        run: |
+          git config user.email "evo-bot@users.noreply.github.com"
+          git config user.name "evo-bot"
+          git add docs/data/proof-battery.json
+          git diff --cached --quiet || git commit -m "proof-battery: refresh"
+          git push

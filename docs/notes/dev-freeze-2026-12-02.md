@@ -34,7 +34,7 @@ design.
    retires a lesson as superseded (never deleted; a solid lesson needs a 30+ trade review to be
    superseded), hard citation rule for xr- hypotheses (established lesson, two weaker ones, or a
    30+-trade review behind them).
-2. **Harsher proof battery** (in progress): backtest gate extended toward — 5+ years of history
+2. **Harsher proof battery** (scripts/proof-battery.mjs + weekly workflow proof-battery.yml): full available history (5+ years)
    where available, rolling/expanding evaluation slices, 4x cost stress, bull/bear/sideways regime
    splits, pre-registered pass criteria. Offline lab work; runs on GitHub Actions with public
    Binance data; does not touch the live worker.

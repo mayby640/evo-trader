@@ -171,6 +171,7 @@ function beatsRandom(tr, rb) { if (!rb || !(rb.random_trades >= 10) || rb.random
 const EVOLVE_MS = 6 * 3600000, SURVIVORS_PER_TF = 4, MAX_REPLACE_PER_TF = 2, MIN_TRADES_PROMOTE = 30, PROMOTE_MARGIN = 0.5;
 const FALLBACK_GRACE_MS = 48 * 3600000, FALLBACK_SCAN_MS = 30 * 60000; // fallback champion: grace before an inert champion may be replaced, and how often the scan runs
 const PRUNE_PATIENCE_MS = 14 * 86400000; // a genome dies only of total silence: zero trades on dev AND holdout AND live, after a 14-day live patience window (rare-signal genomes are kept)
+const RESEARCH_LOOPS_OFF = true; // 2026-12-02: stops studyStep + selfAudit; news scoring, trade review, daily report and Telegram answers stay (monitoring/learning unchanged)
 const LLM_FEED_URL = "https://raw.githubusercontent.com/mayby640/evo-trader/main/v4/llm-feed.json";
 function mkRng(seed) { let h = 2166136261; for (const ch of String(seed)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; } return () => { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; return h / 4294967296; }; }
 // trades are tagged with the genome that opened them; untagged legacy trades are assigned from the promotion log (or the current champion)
@@ -531,6 +532,7 @@ export class Bot {
   }
   // ---- self-study: one curriculum topic per 6h, free source (Wikipedia) + LLM, hypotheses enter the exploration pool only (user grant 2026-12-01 14:37; scope: paper, free sources, holdout/GO-LIVE integrity; champion rules and risk limits unchanged) ----
   async studyStep(st, market, now, nowIso, fx, out) {
+    if (RESEARCH_LOOPS_OFF) return; // 2026-12-02 user directive: edge file closed, stop non-essential LLM loops (save quotas); bot = monitoring/learning only
     if (this.noDaily || this.noStudy) return; if (!this.env.AI && !this.llmFn) return; if (!st.xpl || !st.xpl.pool) return;
     if (now - ((st.meta || {}).study_at || 0) < STUDY_EVERY_MS) return;
     st.meta.study_at = now; st.dirty = true;
@@ -649,7 +651,7 @@ export class Bot {
   // read-only chat: the paired chat's free text is answered by the LLM from live state. It cannot change anything.
   async deployedCtx() { const flags = {}; try { const cfg = (await this.s.storage.get("cfg")) || {}; flags.owner_settings = cfg; const st = await this.load("crypto"); flags.position_alerts_2pct = st.meta.pos_alert !== false; flags.weight_tuning = st.meta.tune || "defaults (no tuning yet, needs 30+ closed trades per group)"; flags.filters_today = st.meta.fday || null; const ec = await this.s.storage.get("evcal"); flags.events_calendar_events_loaded = ec ? (ec.ev || []).length : 0; flags.snapshot_status = (await this.s.storage.get("snap_status")) || null; flags.github_backup = "daily 06:20 UTC from evo-control to a private repo (cron)"; } catch (e) { flags.err = "partial"; } return { flags, src: { changelog: getChangelog(), features: FEATURES, symbols: CODE_INDEX, flags } }; }
   // self-audit: compares the assistant's own beliefs (chat summary, its past claims, sent suggestions) against what is really deployed (git commits, feature list, code symbols, live flags); corrections must cite evidence that exists in that corpus
-  async selfAudit(now, why, force) { if (!force && !getChangelog().length) return { skipped: true }; const head = (getChangelog()[0] || {}).h || "none"; const last = (await this.s.storage.get("selfaudit")) || { head: "", at: 0, facts: [], log: [] }; const day = cairoDay(now);
+  async selfAudit(now, why, force) { if (RESEARCH_LOOPS_OFF) return { skipped: "research loops off 2026-12-02" }; if (!force && !getChangelog().length) return { skipped: true }; const head = (getChangelog()[0] || {}).h || "none"; const last = (await this.s.storage.get("selfaudit")) || { head: "", at: 0, facts: [], log: [] }; const day = cairoDay(now);
     if (!force && last.head === head && last.day === day) return { skipped: true }; if (!force && last.head === head && new Date(now + 2 * 3600000).getUTCHours() < 9) return { skipped: true };
     const dctx = await this.deployedCtx(); const mem = await this.memLoad(); const sg = (await this.s.storage.get("sugg")) || { sent: {} };
     const claims = mem.log.filter(x => x.role === "bot").slice(-24).map((x, i) => "C" + i + ": " + x.t.slice(0, 260)); const corpus = { commits: getChangelog().slice(0, 80).map(c => c.h + " " + c.d + " " + String(c.s).slice(0, 110)), built_features: FEATURES, live_flags: dctx.flags };

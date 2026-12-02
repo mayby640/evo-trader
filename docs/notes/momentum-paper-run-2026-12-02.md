@@ -32,3 +32,11 @@ only after paper execution matches the backtest.
 - The 60/120/200 grid members are correlated signals; their joint pass is not three independent proofs.
 - Paper execution must match the backtest before any real-money discussion; any real amount must be
   small and separately, explicitly approved by the user. (General information, not investment advice.)
+
+## STATUS: STOPPED same day (2026-12-02 ~07:44 EET)
+
+User instruction (WhatsApp, relayed via main): close the new paper trades; the live bot's paper trades
+are the better ones and all stay. So this paper run was dismantled after one processed close
+(2026-12-01): the daily wake was deleted and no further signals will be logged. The script, state
+file and this note stay in the repo as records; the v1/v2 backtest results are unaffected. The live
+paper bot (all accounts, all open trades, e-tpcr1k4h0 monitoring) is untouched and keeps running.

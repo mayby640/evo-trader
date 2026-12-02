@@ -95,3 +95,12 @@ Trades sorted by time, split into contiguous blocks (~15 trades/block, 5-25 bloc
 | forex | 4h | x4h-5 | no | 151 | 0.0103 | -0.0165 | 0.24032 | 0.176 | [-0.047, 0.062] | no |
 | forex | 4h | x4h-9 | yes | 215 | -0.0159 | -0.0283 | 0.2965 | 0.2915 | [-0.06, 0.028] | no |
 | forex | 4h | g-18e8f1 | no | 216 | -0.0227 | -0.0289 | 0.39681 | 0.4085 | [-0.07, 0.023] | no |
+
+## Correction + provenance addendum (2026-12-02 07:0x, user review)
+- Interpretation corrected: crypto 1d/4h reads "inconclusive with a positive point estimate", NOT negative - the random baseline in every 1d cell is itself negative (-0.13 to -0.39%/trade) while the 1d genomes are positive (+0.2 to +1.05%). Forex and crypto 5m/1h remain clearly negative (at or below random).
+- Duplicates confirmed in the table itself: e-tp9i8k1d1=x1d-1, g-e895d8=e-tpcr1k1d0, e-tp9i8k4h0=x4h-2 (identical n and mean). True independence < 187; hash-merge recount prepared (dedup.mjs).
+- Executor answer (were genomes evolved on the replay period?): MIXED, mostly out-of-sample.
+  - All parameter evolution (mutation/cull/champion selection, explorer and LLM-study trials) is live-paper driven, repo created 2026-11-28, v3 seed state started 2026-11-28T03:36Z. The replay window for crypto-1d is 2000 daily candles starting 2021-06-11: live evolution touches only the last ~4 days (~0.2% of the window). For these genomes the replay is out-of-sample.
+  - EXCEPTION (in-sample): the 12 genomes restored on 2026-12-01 via the backtest gate on the SAME historical candles (60/40 dev/holdout), stamped holdout-contaminated in docs/data/restore.json: crypto x1h-1, g-e895d8, x1d-0, x1d-1, e-tp91ix1d0, e-tp9i8k1d0, e-tp9i8k1d1, g-015e5d, x4h-0, e-tp91ix4h2, e-tp9i8k4h1; forex x4h-5. Their replay numbers are in-sample. Note: 4 of the top-7 crypto-1d performers are on this list, which weakens the 1d positive point estimate.
+  - The best active candidate e-tpcr1k4h0 is NOT a restore; its replay is out-of-sample. Top-1d e-tp91ix1d1 is also not a restore.
+  - Minor: the 8 confirmed-dead retire pins also used the same backtest (pool-composition effect).

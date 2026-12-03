@@ -1,7 +1,9 @@
 import {Bot,vote,moodOf,parseAssess,signal,newsAdj,rankCands,srcWeight} from "./worker.mjs"; import assert from "assert";
 const x=m=>({c:[1],h:[1],l:[1],v:[1],mood:m});
 assert.equal(vote("news",{threshold:2},x(0.3)),1); assert.equal(vote("news",{threshold:2},x(-0.3)),-1); assert.equal(vote("news",{threshold:2},x(0.1)),0);
-assert.equal(vote("news",{threshold:5},x(0.4)),0,"threshold 5 needs |mood|>=0.5"); assert.equal(vote("news",{threshold:2},x(null)),0); assert.equal(vote("news",{threshold:2},x(undefined)),0);
+assert.equal(vote("news",{threshold:5},x(0.4)),0,"threshold 5 needs |mood|>=0.5");
+const xf=m=>({c:[1],h:[1],l:[1],v:[1],fng:m});
+assert.equal(vote("fng",{level:0.2},xf(0.5)),1); assert.equal(vote("fng",{level:0.2},xf(-0.5)),-1); assert.equal(vote("fng",{level:0.2},xf(0.1)),0); assert.equal(vote("fng",{level:0.2},xf(null)),0); assert.equal(vote("fng",{},xf(undefined)),0); assert.equal(vote("fng",{level:0.05},xf(0.06)),1); assert.equal(vote("news",{threshold:2},x(null)),0); assert.equal(vote("news",{threshold:2},x(undefined)),0);
 const now=1e12; const st={news:{mood:{BTCUSDT:{s:0.6,ts:now-3600000},ETHUSDT:{s:-0.6,ts:now-4*3600000}}}};
 assert.equal(moodOf(st,"BTCUSDT",now),0.6); assert.equal(moodOf(st,"ETHUSDT",now),null,"stale mood ignored"); assert.equal(moodOf(st,"SOLUSDT",now),null);
 const d=parseAssess(JSON.stringify({symbols:[],market:{action:"hold"},mood:{BTC:0.4,eth:-2,FAKE:1,SOL:"x"},view_ar:"v"}),"crypto");

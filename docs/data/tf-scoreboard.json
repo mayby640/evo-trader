@@ -32,14 +32,16 @@
   },
   "1h": {
    "wins": 0,
-   "losses": 0,
-   "trades": 0,
-   "net_pct": 0,
-   "last_closed": "",
-   "keys_at_last": [],
+   "losses": 1,
+   "trades": 1,
+   "net_pct": -1.562,
+   "last_closed": "2026-12-03T09:24:44Z",
+   "keys_at_last": [
+    "DOGEUSDT|2026-12-03T06:04:45Z|2026-12-03T09:24:44Z"
+   ],
    "tier": "main",
-   "win_rate": null,
-   "progress": "0/100",
+   "win_rate": 0,
+   "progress": "1/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
@@ -55,7 +57,7 @@
    "tier": "main",
    "win_rate": 0.2,
    "progress": "5/100",
-   "champion_gate": "unknown",
+   "champion_gate": "fail",
    "status": "جمع بيانات"
   },
   "1d": {
@@ -76,6 +78,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-03T07:16:41.465Z",
+ "generated": "2026-12-03T13:18:00.767Z",
  "ready_after": 100
 }

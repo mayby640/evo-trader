@@ -19,7 +19,7 @@
    "eq": 0.8619140802763939
   }
  },
- "last_processed": "2026-12-01",
+ "last_processed": "2026-12-02",
  "log": [],
  "daily": [
   {
@@ -34,10 +34,23 @@
     "eq": 0.861914,
     "close": 1663.52
    }
+  },
+  {
+   "date": "2026-12-02",
+   "BTCUSDT": {
+    "pos": 0,
+    "eq": 0.857052,
+    "close": 58934.83
+   },
+   "ETHUSDT": {
+    "pos": 0,
+    "eq": 0.861914,
+    "close": 1647.16
+   }
   }
  ],
  "seeded_note": "state seeded by replaying the frozen rule over the last 250 closed candles; equity normalized to 1.0 at the first computable signal",
  "drift_ok": true,
- "checked_at": "2026-12-02T05:39:29.988Z",
+ "checked_at": "2026-12-03T00:49:06.657Z",
  "portfolio_eq": 0.859483
 }

@@ -94,11 +94,17 @@ function filterTrend(fc) { const c = fc.map(k => k.c); if (c.length < 55) return
 // so live, shadow, replay and backtest all evaluate the net identically.
 function nnFeats(g, votes, mood) { const f = []; for (const n of Object.keys(g.tools).sort()) f.push(votes[n] || 0); f.push(typeof mood === "number" && isFinite(mood) ? mood : 0); return f; }
 function nnForward(nn, f) { const H = nn.h; const hid = []; for (let j = 0; j < H; j++) { let s = nn.b1[j]; for (let i = 0; i < f.length; i++) s += nn.w1[j * f.length + i] * f[i]; hid.push(Math.tanh(s)); } let o = nn.b2; for (let j = 0; j < H; j++) o += nn.w2[j] * hid[j]; return Math.tanh(o); }
+function nnSpread(nn, IN) { // std of the net's pre-tanh output over a fixed deterministic sample of realistic (sparse) vote vectors: a near-zero spread means the net is effectively constant, i.e. degenerate
+  let s = 123456789; const r = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; };
+  const zs = []; for (let k = 0; k < 400; k++) { const f = []; for (let i = 0; i < IN; i++) { const u = r(); f.push(u < 0.05 ? -1 : u < 0.1 ? 1 : 0); } zs.push(Math.tanh(nnForward(nn, f))); }
+  const m = zs.reduce((a, b) => a + b, 0) / zs.length; return Math.sqrt(zs.reduce((a, b) => a + (b - m) * (b - m), 0) / zs.length); }
 function nnMake(r, tf, id, market) { const names = Object.keys(TOOL_DEFAULTS); const tools = {}; const nt = 4 + Math.floor(r() * 3);
   while (Object.keys(tools).length < nt) { const n = names[Math.floor(r() * names.length)]; if (!tools[n]) tools[n] = Object.assign({}, TOOL_DEFAULTS[n]); }
   if (market === "crypto" && !tools.fng) tools.fng = Object.assign({}, TOOL_DEFAULTS.fng); // F&G is always one of the NN's inputs on crypto
   const IN = Object.keys(tools).length + 1, H = 8; const w = () => rnd(r() * 0.6 - 0.3, 4); const L = HOLD_H[tf] || HOLD_H["1h"];
-  return { id, gen: 0, source: "nn", tf, tools, nn: { h: H, w1: Array.from({ length: H * IN }, w), b1: Array.from({ length: H }, w), w2: Array.from({ length: H }, w), b2: rnd(r() * 0.2 - 0.1, 4), thr: 0.55 },
+  const nn = { h: H, w1: Array.from({ length: H * IN }, w), b1: Array.from({ length: H }, w), w2: Array.from({ length: H }, w), b2: rnd(r() * 0.2 - 0.1, 4), thr: 1.6, tv: 4 };
+  for (let t = 0; t < 6 && nnSpread(nn, IN) < 0.02; t++) { nn.w1 = Array.from({ length: H * IN }, w); nn.b1 = Array.from({ length: H }, w); nn.w2 = Array.from({ length: H }, w); nn.b2 = rnd(r() * 0.2 - 0.1, 4); } // re-draw near-constant newborns: a net whose output barely moves can never clear its own relative gate
+  return { id, gen: 0, source: "nn", tf, tools, nn,
     entry_min: 2, stop_atr: rnd(1 + r() * 2.5, 2), target_atr: rnd(1.5 + r() * 3.5, 2), trail: r() < 0.5, size_pct: rnd(0.05 + r() * 0.1, 3), news_conflict: 0.5, max_hold_h: L[Math.floor(r() * L.length)] }; }
 function signal(g, kl, fkl, mood, minAgree, fng) {
   const x = { c: kl.map(k => k.c), h: kl.map(k => k.h), l: kl.map(k => k.l), v: kl.map(k => k.v), mood, fng };
@@ -106,9 +112,16 @@ function signal(g, kl, fkl, mood, minAgree, fng) {
   for (const [n, p] of Object.entries(g.tools)) { let z = 0; try { z = vote(n, p, x); } catch (e) { z = 0; } votes[n] = z; total += z; }
   if (g.nn) { // MLP genome: the net combines the votes itself (no entry_min / agreement count)
     const s = nnForward(g.nn, nnFeats(g, votes, mood)); const side = s > 0 ? 1 : -1;
-    const agreeing = Object.keys(votes).filter(n => votes[n] === side); const sc = rnd(s * 10, 2);
-    if (Math.abs(s) < g.nn.thr) return [null, sc, agreeing, "below"];
+    const agreeing = Object.keys(votes).filter(n => votes[n] === side); const sc = rnd(s * 10, 2); const mag = Math.abs(s);
+    // Self-calibrating gate (fix 2026-12-03): an absolute threshold is unreachable for small random-weight nets (measured
+    // max |score| 0.16-0.43 over 20 days, so the family fired zero entries) and one number means different things for
+    // different genomes. So the bar is the genome's OWN conviction: an exponentially weighted mean of its |score|
+    // (kept on the genome, so live, shadow, replay and backtest all evolve it the same way) times g.nn.thr. A newborn
+    // starts at its first score, so it cannot open a trade before it has a reference of its own.
+    const ref = (typeof g.nn.ref === "number" && g.nn.ref > 0) ? g.nn.ref : mag;
+    g.nn.ref = rnd(ref * 0.98 + mag * 0.02, 4);
     const ft = filterTrend(fkl); if (ft !== 0 && ft !== side) return [null, sc, agreeing, "trend"];
+    if (mag < ref * (g.nn.thr || 1.6)) return [null, sc, agreeing, "below"];
     return [side, sc, agreeing];
   }
   if (total === 0) return [null, 0, [], "flat"];
@@ -253,7 +266,7 @@ function mutateGenome(g, r, id) { const c = JSON.parse(JSON.stringify(g)); c.id 
       if (k === "mode") p[k] = p[k] === "rev" ? "mom" : "rev"; else { const [lo, hi] = PARAM_BOUNDS[k] || [1, 100]; const v = p[k], span = (hi - lo) * 0.15, nv = Math.min(hi, Math.max(lo, v + (r() * 2 - 1) * span)); p[k] = Number.isInteger(v) ? Math.round(nv) : rnd(nv, 2); } ch.push(n + "." + k); } }
   for (const [k, [lo, hi]] of Object.entries(GBOUNDS)) if (r() < 0.25) { const span = (hi - lo) * 0.15; c[k] = rnd(Math.min(hi, Math.max(lo, (typeof c[k] === "number" ? c[k] : (k === "news_conflict" ? 0.4 : (lo + hi) / 2)) + (r() * 2 - 1) * span)), 3); ch.push(k); }
   if (r() < 0.15) { c.trail = !c.trail; ch.push("trail"); } if (r() < 0.15) { c.max_hold_h = (HOLD_H[c.tf] || HOLD_H["1h"])[Math.floor(r() * 4)]; ch.push("max_hold_h"); }
-  if (c.nn) { const nz = a => { for (let i = 0; i < a.length; i++) if (r() < 0.2) a[i] = rnd(a[i] + (r() * 2 - 1) * 0.25, 4); }; nz(c.nn.w1); nz(c.nn.b1); nz(c.nn.w2); c.nn.b2 = rnd(c.nn.b2 + (r() * 2 - 1) * 0.1, 4); c.nn.thr = rnd(Math.min(0.8, Math.max(0.4, c.nn.thr + (r() * 2 - 1) * 0.05)), 3); ch.push("nn"); }
+  if (c.nn) { const nz = a => { for (let i = 0; i < a.length; i++) if (r() < 0.2) a[i] = rnd(a[i] + (r() * 2 - 1) * 0.25, 4); }; nz(c.nn.w1); nz(c.nn.b1); nz(c.nn.w2); c.nn.b2 = rnd(c.nn.b2 + (r() * 2 - 1) * 0.1, 4); c.nn.thr = rnd(Math.min(2.2, Math.max(1.3, c.nn.thr * (0.95 + r() * 0.1))), 3); ch.push("nn"); }
   c.changes = ch; return c; }
 function validateLlmGenome(seed, tfs) { try { const tools = {}; for (const [n, p] of Object.entries(seed.tools || {})) { if (!TOOL_DEFAULTS[n] || typeof p !== "object" || !p) continue; const cl = Object.assign({}, TOOL_DEFAULTS[n]); for (const [k, v] of Object.entries(p)) if (k in cl && (typeof v === "number" || typeof v === "string")) { if (typeof cl[k] === "number" && typeof v === "number") { const b = PARAM_BOUNDS[k]; cl[k] = b ? Math.min(b[1], Math.max(b[0], v)) : v; } else if (typeof cl[k] === "string" && (v === "rev" || v === "mom")) cl[k] = v; } tools[n] = cl; }
   if (Object.keys(tools).length < MIN_AGREE) return null; const g = { tools, source: "llm", gen: 0, trail: !!seed.trail, max_hold_h: Number.isFinite(+seed.max_hold_h) ? +seed.max_hold_h : 0, tf: tfs.includes(seed.tf) ? seed.tf : null };
@@ -437,6 +450,7 @@ export class Bot {
       st.meta.evo_at = now; st.meta.genomes_at = now; st.dirty = true; return;
     }
     const byId = {}; for (const x of st.gpop) byId[x.id] = x; st.genomes = {};
+    for (const x of st.gpop) if (x && x.nn && x.nn.tv !== 4) { x.nn.thr = 1.6; x.nn.tv = 4; delete x.nn.ref; st.dirty = true; } // migrate the first seed off the unreachable absolute 0.55 gate to the relative one
     for (const [tf, id] of Object.entries(st.follows || {})) if (byId[id]) st.genomes[tf] = byId[id];
     if (!st.meta.nn_seeded) { st.meta.nn_seeded = iso(now); const r2 = mkRng("nn-seed:" + market);
       for (const tf of Object.keys(st.accounts)) for (let k = 0; k < 2; k++) { const g = nnMake(r2, tf, "nn-" + tf + "-" + k, market); g.born = now; st.gpop.push(g); }
@@ -1096,7 +1110,7 @@ export class Bot {
             let kl, fkl; try { fetches += need.length; kl = cache[sym + s.tf] || (cache[sym + s.tf] = await kfn(sym, s.tf)); fkl = ftf === "self" ? kl : (cache[sym + ftf] || (cache[sym + ftf] = await kfn(sym, ftf))); } catch (e) { continue; }
             sig++; out.sh_sig = sig; s.lc[sym] = cur; if (kl.length < 60) continue;
             const a = s.acct; if (a.positions.some(p => p.symbol === sym) || a.positions.length >= SH_MAX_POSITIONS) continue;
-            const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood, undefined, effFng(st, now, market)); if (side === null) continue;
+            const mood = effMood(st, sym, now, market); const [side, score, agreeing] = signal(g, kl, fkl, mood, undefined, effFng(st, now, market)); if (g.nn) s.dirty = true; if (side === null) continue;
             // same entry rules as the champion: manual/news blocks, news veto, event window, per-account correlation cap (no soft floor: training never bypasses)
             if (newsBlocked(st, sym, now)) continue; const q = qs[sym]; if (!q || q.stale) continue; const atr = curAtr(kl);
             { const used2 = {}; for (const p of a.positions) { const gp = corrGroup(market, p.symbol, p.side); used2[gp] = (used2[gp] || 0) + 1; } const fr2 = entryFilters({ g, side, mood, evs, market, sym, now, atrFrac: atr / q.mid, fday: { cand: 0, blk: 0, by: {} }, used: used2, boost: tune.boost, tgt: g.target_atr * atr / q.mid, costp: roundTripCost(market, sym, side, q), cmult: tune.cmult, ccap: SH_CORR_CAP[market] }); if (!fr2.ok) continue; } const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;

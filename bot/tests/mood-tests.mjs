@@ -1,4 +1,4 @@
-import {Bot,vote,moodOf,parseAssess,signal,newsAdj,rankCands,srcWeight} from "./worker.mjs"; import assert from "assert";
+import {Bot,vote,moodOf,parseAssess,signal,newsAdj,rankCands,srcWeight,nnMake,nnSpread} from "./worker.mjs"; import assert from "assert";
 const x=m=>({c:[1],h:[1],l:[1],v:[1],mood:m});
 assert.equal(vote("news",{threshold:2},x(0.3)),1); assert.equal(vote("news",{threshold:2},x(-0.3)),-1); assert.equal(vote("news",{threshold:2},x(0.1)),0);
 assert.equal(vote("news",{threshold:5},x(0.4)),0,"threshold 5 needs |mood|>=0.5");
@@ -41,4 +41,14 @@ const pi=parseAssess(JSON.stringify({symbols:[],market:{action:"hold"},items:[{i
   const good={n:40,moved_n:30,dir_n:40,dir_ok:40}, dead={n:40,moved_n:30,dir_n:40,dir_ok:20};
   const both=await run(1,{items:[],src:{"coindesk.com":good},typ:{hack:good}}), typeDead=await run(1,{items:[],src:{"coindesk.com":good},typ:{hack:dead}});
   assert(both>fresh,"proven source+type outweighs unmeasured prior"); assert.equal(typeDead,0,"proven source but event type with no measured edge: ignored"); }
+
+// NN genomes (fix 2026-12-03): the entry gate is relative to the genome's own conviction, and newborns are not constant
+{ const nn={h:4,w1:Array(4*3).fill(0.05),b1:Array(4).fill(0.2),w2:Array(4).fill(0.05),b2:0,thr:1.6};
+  const g={id:"t-nn",tf:"1h",tools:{rsi:{period:14,lo:30,hi:70,mode:"rev"},macd:{fast:12,slow:26,signal:9}},nn,entry_min:2,stop_atr:1,target_atr:2,trail:false,size_pct:0.1,max_hold_h:24};
+  const r1=signal(g,kl,kl,null); assert.equal(r1[0],null,"a newborn NN genome cannot trade before it has its own reference"); assert.ok(g.nn.ref>0,"the |score| reference is tracked on the genome");
+  const strong=JSON.parse(JSON.stringify(g)); strong.nn.w2=Array(4).fill(9); strong.nn.ref=0.0001; const r2=signal(strong,kl,kl,null);
+  assert.ok(r2[0]===1||r2[0]===-1,"a score far above the genome's own reference opens the gate"); assert.ok(strong.nn.ref>0.0001,"the reference moves toward what the net just scored");
+  let i=0; const seq=[0.11,0.87,0.32,0.71,0.53,0.24,0.79,0.41,0.63]; const mk=nnMake(()=>seq[(i++)%seq.length],"1h","t-mk","crypto");
+  assert.ok(Object.keys(mk.tools).length>=4); assert.equal(mk.nn.thr,1.6); assert.equal(mk.nn.tv,4); assert.ok(nnSpread(mk.nn,Object.keys(mk.tools).length+1)>=0.02,"a newborn net is not near-constant"); }
+
 console.log("MOOD TESTS OK");

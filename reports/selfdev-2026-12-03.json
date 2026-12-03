@@ -1,0 +1,18 @@
+{
+ "day": "2026-12-03",
+ "steps": {
+  "gate": {
+   "ok": false,
+   "out": "GATE FAIL\nvol_breakout: defaults must be name_-prefixed numbers/strings\nvol_breakout: bad bounds VOL_BREAKOUT_atr_period\nvol_breakout: bad bounds VOL_BREAKOUT_mult\nvol_breakout: never votes (always 0)\n"
+  }
+ },
+ "dry_run": false,
+ "proposal": {
+  "name": "vol_breakout",
+  "provider": "groq",
+  "rationale": "يستهدف هذا المؤشر نقاط الانفجار عندما يتجاوز السعر أعلى مستوى للشمعة السابقة مع إضافة مضاعف التقلبات (ATR). يساعد ذلك على التقاط تحركات الأسعار القوية في أسواق العملات الرقمية ذات الزخم العالي.",
+  "code": "export default { defaults: { VOL_BREAKOUT_atr_period: 14, VOL_BREAKOUT_mult: 2 }, bounds: { VOL_BREAKOUT_atr_period: [5, 60], VOL_BREAKOUT_mult: [1, 5] }, vote(p, x, ind) { const period = p.VOL_BREAKOUT_atr_period; const mult = p.VOL_BREAKOUT_mult; const atrArr = ind.atr(x.h, x.l, x.c, period); const atr = ind.last(atrArr); if (atr===null) return 0; const len = x.c.length; if (len<2) return 0; const prevHigh = x.h[len-2]; const prevLow = x.l[len-2]; const close = x.c[len-1]; if (prevHigh===null||prevLow===null||close===null) return 0; const breakoutUp = prevHigh + mult*atr; const breakoutDown = prevLow - mult*atr; if (close > breakoutUp) return 1; if (close < breakoutDown) return -1; return 0; } };"
+ },
+ "status": "rejected",
+ "why": "failed: gate"
+}

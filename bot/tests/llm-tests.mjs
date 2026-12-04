@@ -1,4 +1,4 @@
-import { Bot, parseLlmReview, parseLlmDesk, parseLlmBatch, llmPreScreen, LLMX } from "./worker.mjs";
+import { Bot, parseLlmReview, parseLlmDesk, parseLlmBatch, llmPreScreen, llmChat, LLMX } from "./worker.mjs";
 import assert from "assert";
 
 // --- filter review parsing: strict JSON only, anything else is a failed call (never a silent approve)
@@ -64,3 +64,21 @@ assert(acct.balance !== 1000, "balance moves by the realised pnl");
 assert.equal(LLMX.deskMaxPos, 2);
 assert.equal(LLMX.perHour <= 10, true, "the filter stays inside a small hourly budget");
 console.log("LLM EXPERIMENT TESTS OK");
+
+// --- 429 cooldown: a rate-limited provider is not retried on the next call (quota is not spent on a known-limited provider)
+{
+  const realFetch = globalThis.fetch; const hits = [];
+  globalThis.fetch = async (u) => { hits.push(String(u));
+    if (String(u).includes("api.groq.com")) return new Response("rate limited", { status: 429 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200, headers: { "content-type": "application/json" } }); };
+  const envT = { GROQ_API_KEY: "k1", ZAI_API_KEY: "k2" };
+  const r1 = await llmChat(envT, "hi", 10, "fast");
+  assert.equal(r1.provider, "zai", "a 429 on groq falls through to the next provider");
+  const g1 = hits.filter(u => u.includes("groq")).length;
+  const r2 = await llmChat(envT, "hi", 10, "fast");
+  const g2 = hits.filter(u => u.includes("groq")).length;
+  assert.equal(g2, g1, "groq is skipped inside its cooldown instead of being retried");
+  assert.equal(r2.provider, "zai");
+  globalThis.fetch = realFetch;
+}
+console.log("LLM COOLDOWN TESTS OK");

@@ -437,7 +437,7 @@ function buildDash(st, qs, now, nowIso, market) {
 // hourly LLM desk. PAPER ONLY. The pool, the champions, RULES_V and the promotion rules are untouched: the filter's verdict
 // is applied to two separate mirror accounts (approved / rejected), so the 30-trade comparison measures the filter itself
 // instead of contaminating genome fitness or the freeze. Calls are made from the scheduled handler one at a time.
-const LLMX = { qmax: 40, perHour: 8, perDay: 150, deskMaxPos: 2, size: 0.05, batchMax: 4, ctxTtlMs: 30 * 60000, ctxTtlFastMs: 10 * 60000, failStreakMax: 3, corrStreakMax: 3, corrWindow: 20, corrSamePct: 80 }; // TTL by frame: 10 min for 1m/5m/15m candidates, 30 min for 1h and above // consumption control: batch up to 4 candidates per call, reuse a 30-min context cache, stop calling after 3 straight failures in an hour
+const LLMX = { qmax: 40, perHour: 8, perDay: 150, deskMaxPos: 2, size: 0.05, batchMax: 4, ctxTtlMs: 30 * 60000, ctxTtlFastMs: 10 * 60000, failStreakMax: 3, corrStreakMax: 3, corrWindow: 20, corrSamePct: 80, deskGapMs: 15 * 60000 }; // TTL by frame: 10 min for 1m/5m/15m candidates, 30 min for 1h and above // consumption control: batch up to 4 candidates per call, reuse a 30-min context cache, stop calling after 3 straight failures in an hour
 function parseLlmReview(text) { try { const m = String(text || "").match(/\{[\s\S]*\}/); const j = JSON.parse(m ? m[0] : String(text || "")); const a = j.approve; const ok = a === true ? true : a === false ? false : null; if (ok === null) return null; const conf = Math.max(0, Math.min(1, +j.confidence || 0)); return { ok, conf, reason: String(j.reason_ar || j.reason || "").slice(0, 180) }; } catch (e) { return null; } }
 function parseLlmBatch(text, n) { // batched filter review: one entry per candidate index, anything malformed stays null (= unfiltered, never a silent approve)
   const m = String(text || "").match(/\{[\s\S]*\}/); if (!m) return null; let j = null; try { j = JSON.parse(m[0]); } catch (e) { return null; }
@@ -447,6 +447,8 @@ function parseLlmBatch(text, n) { // batched filter review: one entry per candid
     const ap = v.approve; if (ap !== true && ap !== false) continue;
     out[k] = { ok: ap, conf: Math.max(0, Math.min(1, Number(v.confidence) || 0)), reason: String(v.reason_ar || v.reason || "").slice(0, 200) }; }
   return out; }
+function deskDue(desk, hour, now, triesMax, gapMs) { // one desk attempt at a time: retries are spaced so a burst never burns the whole hour's budget against the same rate limit
+  const d = desk || {}; if (d.hour === hour) return false; if ((d.tries || 0) >= triesMax) return false; if (now - (d.lastTry || 0) < gapMs) return false; return true; }
 function llmCorr(dirs, prev) { // batch-mood monitor: flags batches that judge everything alike and switches to one call per candidate
   const st = Object.assign({ streak: 0, hist: [], single: false, switchedAt: null }, prev || {});
   const d = (Array.isArray(dirs) ? dirs : []).filter(x => x === 0 || x === 1);
@@ -804,7 +806,7 @@ export class Bot {
         if (s.f.failStreak >= LLMX.failStreakMax) { s.f.degraded = hour; out.degraded = true; }
       }
     }
-    if (s.desk.hour !== hour && (s.desk.tries || 0) < 3) { s.desk.tries = (s.desk.tries || 0) + 1; try { const dc = await this.llmDeskCycle(market, s, now, nowIso); out.desk = dc; if (dc && !dc.err && !dc.none) { s.desk.hour = hour; s.desk.tries = 0; } } catch (e) { out.desk_err = String(e).slice(0, 80); } }
+    if (deskDue(s.desk, hour, now, 3, LLMX.deskGapMs)) { s.desk.tries = (s.desk.tries || 0) + 1; s.desk.lastTry = now; try { const dc = await this.llmDeskCycle(market, s, now, nowIso); out.desk = dc; if (dc && !dc.err && !dc.none) { s.desk.hour = hour; s.desk.tries = 0; } } catch (e) { out.desk_err = String(e).slice(0, 80); } }
     await this.llmSave(market, s); return out; }
   async llmDash(market) { const s = await this.llmLoad(market); const q = (await this.s.storage.get("llmq:" + market)) || [];
     const stat = k => { const n = k.closed.length, w = k.closed.filter(t => t.pnl > 0).length; return { trades: n, wins: w, losses: n - w, winrate: n ? rnd(w / n * 100, 1) : 0, pnl: rnd(k.closed.reduce((a, t) => a + t.pnl, 0), 2), balance: rnd(k.balance, 2), open: k.positions.length, gate: n + "/30" }; };

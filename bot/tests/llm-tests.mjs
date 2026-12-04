@@ -1,4 +1,4 @@
-import { Bot, parseLlmReview, parseLlmDesk, parseLlmBatch, llmPreScreen, llmCorr, llmChat, LLMX } from "./worker.mjs";
+import { Bot, parseLlmReview, parseLlmDesk, parseLlmBatch, llmPreScreen, llmCorr, deskDue, llmChat, LLMX } from "./worker.mjs";
 import assert from "assert";
 
 // --- filter review parsing: strict JSON only, anything else is a failed call (never a silent approve)
@@ -100,3 +100,14 @@ console.log("LLM COOLDOWN TESTS OK");
   assert.equal(f.single, false, "a balanced window stays batched: " + f.samePct);
 }
 console.log("LLM CORRELATION TESTS OK");
+
+// --- desk retries are spaced: a burst inside the same minutes must not burn the hour's attempts
+{
+  const now = Date.parse("2026-12-04T08:00:00Z"), H = "2026-12-04T08";
+  assert.equal(deskDue({ hour: "2026-12-04T07" }, H, now, 3, 900000), true, "a new hour with no attempt is due");
+  assert.equal(deskDue({ hour: "2026-12-04T07", tries: 1, lastTry: now - 60000 }, H, now, 3, 900000), false, "1 minute after the last attempt is too soon");
+  assert.equal(deskDue({ hour: "2026-12-04T07", tries: 1, lastTry: now - 16 * 60000 }, H, now, 3, 900000), true, "16 minutes later is due again");
+  assert.equal(deskDue({ hour: H }, H, now, 3, 900000), false, "a successful cycle blocks the rest of the hour");
+  assert.equal(deskDue({ hour: "2026-12-04T07", tries: 3, lastTry: now - 60 * 60000 }, H, now, 3, 900000), false, "three attempts exhaust the hour");
+}
+console.log("LLM DESK GAP TESTS OK");

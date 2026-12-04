@@ -1,0 +1,18 @@
+{
+ "day": "2026-12-04",
+ "steps": {
+  "gate": {
+   "ok": false,
+   "out": "GATE FAIL\natr_breakout_vol: never votes (always 0)\n"
+  }
+ },
+ "dry_run": false,
+ "proposal": {
+  "name": "atr_breakout_vol",
+  "provider": "groq",
+  "rationale": "يستخدم هذا الإشارة متوسط المدى الحقيقي (ATR) لتحديد مستويات الانفجار السعرية ويعتمد على حجم التداول لتأكيد الإشارة. عندما يتجاوز السعر الحد العلوي للـ ATR مع حجم أعلى من المتوسط، يُعطى إشارة شراء، والعكس يعطي إشارة بيع.",
+  "code": "export default { defaults: { atr_breakout_vol_period: 14, atr_breakout_vol_mult: 2 }, bounds: { atr_breakout_vol_period: [5, 30], atr_breakout_vol_mult: [1, 4] }, vote(p, x, ind) { const { c, h, l, v } = x; const period = p.atr_breakout_vol_period; const mult = p.atr_breakout_vol_mult; const atr = ind.atr(h, l, c, period); if (atr === null) return 0; const lastClose = ind.last(c); const lastHigh = ind.last(h); const lastLow = ind.last(l); const lastVol = ind.last(v); const avgVol = ind.sma(v, period); if (avgVol === null) return 0; const upper = lastHigh + mult * atr; const lower = lastLow - mult * atr; const volConfirm = lastVol > avgVol * 1.5; if (lastClose > upper && volConfirm) return 1; if (lastClose < lower && volConfirm) return -1; return 0; } }"
+ },
+ "status": "rejected",
+ "why": "failed: gate"
+}

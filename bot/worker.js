@@ -772,7 +772,8 @@ export class Bot {
       if (this.llmOpen(s.desk, market, { sym: d.sym, side: d.side === "long" ? 1 : -1, tf: "1h", gid: "llm-desk", atr: row.atr_pct / 100 * qq.mid }, qq, now, nowIso, { ok: true, conf: d.conf, reason: d.reason }, 8)) opened++; }
     return { n: dec.length, opened }; }
   async llmStep(market) { const now = Date.now(), nowIso = iso(now); const hour = nowIso.slice(0, 13), day = cairoDay(now); const s = await this.llmLoad(market); const out = { market, at: nowIso };
-    if (s.f.day !== day) { s.f.day = day; s.f.dayN = 0; s.f.corr = { streak: 0, hist: [], single: false, switchedAt: null }; } // a new day re-tests batching if (s.f.hour !== hour) { s.f.hour = hour; s.f.hourN = 0; }
+    if (s.f.day !== day) { s.f.day = day; s.f.dayN = 0; s.f.corr = { streak: 0, hist: [], single: false, switchedAt: null }; } // a new day re-tests batching
+    if (s.desk.hourTry !== hour) { s.desk.hourTry = hour; s.desk.tries = 0; } // retry budget is per hour: a failed hour must not lock the desk out forever if (s.f.hour !== hour) { s.f.hour = hour; s.f.hourN = 0; }
     const q = (await this.s.storage.get("llmq:" + market)) || []; const need = new Set();
     for (const a of [s.yes, s.no, s.desk]) for (const p of a.positions) need.add(p.symbol);
     let qs = {}; if (need.size) { try { qs = market === "forex" ? await fxQuotes([...need], now) : await quotes([...need]); } catch (e) { out.q_err = String(e).slice(0, 60); } }

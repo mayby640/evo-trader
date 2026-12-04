@@ -437,7 +437,7 @@ function buildDash(st, qs, now, nowIso, market) {
 // hourly LLM desk. PAPER ONLY. The pool, the champions, RULES_V and the promotion rules are untouched: the filter's verdict
 // is applied to two separate mirror accounts (approved / rejected), so the 30-trade comparison measures the filter itself
 // instead of contaminating genome fitness or the freeze. Calls are made from the scheduled handler one at a time.
-const LLMX = { qmax: 40, perHour: 8, perDay: 150, deskMaxPos: 2, size: 0.05, batchMax: 4, ctxTtlMs: 30 * 60000, failStreakMax: 3 }; // consumption control: batch up to 4 candidates per call, reuse a 30-min context cache, stop calling after 3 straight failures in an hour
+const LLMX = { qmax: 40, perHour: 8, perDay: 150, deskMaxPos: 2, size: 0.05, batchMax: 4, ctxTtlMs: 30 * 60000, ctxTtlFastMs: 10 * 60000, failStreakMax: 3, corrStreakMax: 3, corrWindow: 20, corrSamePct: 80 }; // TTL by frame: 10 min for 1m/5m/15m candidates, 30 min for 1h and above // consumption control: batch up to 4 candidates per call, reuse a 30-min context cache, stop calling after 3 straight failures in an hour
 function parseLlmReview(text) { try { const m = String(text || "").match(/\{[\s\S]*\}/); const j = JSON.parse(m ? m[0] : String(text || "")); const a = j.approve; const ok = a === true ? true : a === false ? false : null; if (ok === null) return null; const conf = Math.max(0, Math.min(1, +j.confidence || 0)); return { ok, conf, reason: String(j.reason_ar || j.reason || "").slice(0, 180) }; } catch (e) { return null; } }
 function parseLlmBatch(text, n) { // batched filter review: one entry per candidate index, anything malformed stays null (= unfiltered, never a silent approve)
   const m = String(text || "").match(/\{[\s\S]*\}/); if (!m) return null; let j = null; try { j = JSON.parse(m[0]); } catch (e) { return null; }
@@ -447,6 +447,15 @@ function parseLlmBatch(text, n) { // batched filter review: one entry per candid
     const ap = v.approve; if (ap !== true && ap !== false) continue;
     out[k] = { ok: ap, conf: Math.max(0, Math.min(1, Number(v.confidence) || 0)), reason: String(v.reason_ar || v.reason || "").slice(0, 200) }; }
   return out; }
+function llmCorr(dirs, prev) { // batch-mood monitor: flags batches that judge everything alike and switches to one call per candidate
+  const st = Object.assign({ streak: 0, hist: [], single: false, switchedAt: null }, prev || {});
+  const d = (Array.isArray(dirs) ? dirs : []).filter(x => x === 0 || x === 1);
+  if (d.length >= 2 && d.every(x => x === d[0])) st.streak = (st.streak || 0) + 1; else st.streak = 0;
+  st.hist = (st.hist || []).concat(d).slice(-LLMX.corrWindow);
+  const ones = st.hist.filter(x => x === 1).length, n = st.hist.length;
+  st.samePct = n >= LLMX.corrWindow ? Math.round(Math.max(ones, n - ones) / n * 1000) / 10 : 0;
+  if (!st.single && ((st.streak || 0) >= LLMX.corrStreakMax || (n >= LLMX.corrWindow && st.samePct > LLMX.corrSamePct))) st.single = true;
+  return st; }
 function llmPreScreen(it, log, now) { // deterministic pre-screen: no call is spent on an obvious duplicate or an obviously weak candidate
   const l = (Array.isArray(log) ? log : []).slice(-40);
   if (l.some(x => x && x.sym === it.sym && x.tf === it.tf && x.side === it.side && now - Date.parse(x.at) < 45 * 60000)) return { skip: true, why: "dup" };
@@ -732,12 +741,13 @@ export class Bot {
     acct.positions.push({ symbol: it.sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * 1.2 * atr, 8), target: rnd(fill + side * 2 * atr, 8), opened: nowIso, max_hold_h: maxHoldH, fee, tf: it.tf || null, gid: it.gid || null, llm: rv ? { ok: rv.ok, conf: rv.conf, reason: rv.reason } : null }); return true; }
   async llmReview(it, ctxTxt) { const pr = "You are the risk reviewer of a PAPER trading bot (no real money, no orders). Decide whether to ALLOW this candidate.\nCANDIDATE: " + it.txt + "\nCONTEXT: " + ctxTxt + "\nHow to judge: is the direction coherent with the context? Sentiment extremes are usually late to follow: extreme fear (fear&greed under 20) with a SHORT is usually late, extreme greed (over 80) with a LONG is usually late. A candidate against a strong opposite trend or against fresh high-impact news should be rejected. Allow only when the evidence supports the direction.\nReply STRICT JSON only, no prose: {\"approve\":true|false,\"confidence\":0.0,\"reason_ar\":\"one short Egyptian-Arabic sentence\"}";
     try { const r = await llmChat(this.env, pr, 220, "fast"); const p = parseLlmReview(r.text); if (p) { p.provider = r.provider; return p; } return { ok: null, conf: 0, reason: "", provider: r.provider }; } catch (e) { return { ok: null, conf: 0, reason: "", err: String(e).slice(0, 80) }; } }
-  async llmCtx(market) { // cached sentiment/news context: refreshed at most every 30 min, the filter and the desk read the cached copy instead of rebuilding per call
-    const k = "llmctx:" + market, now = Date.now(); const c = await this.s.storage.get(k); if (c && now - c.at < LLMX.ctxTtlMs) return c;
+  async llmCtx(market, tf) { // cached sentiment/news context; TTL by frame: 10 min when the candidate is on 1m/5m/15m, 30 min for 1h and above
+    const fastTf = /^(1m|5m|15m)$/.test(String(tf || "")), ttl = fastTf ? LLMX.ctxTtlFastMs : LLMX.ctxTtlMs;
+    const k = "llmctx:" + market + (fastTf ? ":fast" : ":slow"), now = Date.now(); const c = await this.s.storage.get(k); if (c && now - c.at < ttl) return c;
     let st = {}; try { st = await this.load(market); } catch (e) {}
     const fng = effFng(st, now, market); const news = ((st.news || {}).recent || []).slice(-6).map(h => String(h.t).slice(0, 100)); const moods = [];
     for (const sy of (market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS)) { try { const mv = effMood(st, sy, now, market); if (mv !== null && mv !== undefined) moods.push(sy + " " + mv); } catch (e) {} }
-    const v = { at: now, fng, news, txt: "fear&greed " + (fng === null ? "n/a" : fng) + " | news mood " + (moods.join(", ") || "n/a") + " | headline: " + (news.slice(-3).join(" / ") || "(none)") };
+    const v = { at: now, ttl, fng, news, txt: "fear&greed " + (fng === null ? "n/a" : fng) + " | news mood " + (moods.join(", ") || "n/a") + " | headline: " + (news.slice(-3).join(" / ") || "(none)") };
     try { await this.s.storage.put(k, v); } catch (e) {} return v; }
   async llmReviewBatch(items, ctxTxt) { // one call for several pending candidates
     const pr = "You are the risk reviewer of a PAPER trading bot (no real money, no orders). Decide per candidate whether to ALLOW it.\nCONTEXT: " + ctxTxt + "\nCANDIDATES:\n" + items.map((it, i) => i + ") " + it.txt).join("\n") + "\nHow to judge: is the direction coherent with the context? Sentiment extremes are usually late to follow: extreme fear (fear&greed under 20) with a SHORT is usually late, extreme greed (over 80) with a LONG is usually late. A candidate against a strong opposite trend or against fresh high-impact news should be rejected. Allow only when the evidence supports the direction.\nReply STRICT JSON only, no prose: {\"verdicts\":[{\"i\":0,\"approve\":true|false,\"confidence\":0.0,\"reason_ar\":\"one short Egyptian-Arabic sentence\"}]} with exactly one entry per candidate index.";
@@ -762,19 +772,19 @@ export class Bot {
       if (this.llmOpen(s.desk, market, { sym: d.sym, side: d.side === "long" ? 1 : -1, tf: "1h", gid: "llm-desk", atr: row.atr_pct / 100 * qq.mid }, qq, now, nowIso, { ok: true, conf: d.conf, reason: d.reason }, 8)) opened++; }
     return { n: dec.length, opened }; }
   async llmStep(market) { const now = Date.now(), nowIso = iso(now); const hour = nowIso.slice(0, 13), day = cairoDay(now); const s = await this.llmLoad(market); const out = { market, at: nowIso };
-    if (s.f.day !== day) { s.f.day = day; s.f.dayN = 0; } if (s.f.hour !== hour) { s.f.hour = hour; s.f.hourN = 0; }
+    if (s.f.day !== day) { s.f.day = day; s.f.dayN = 0; s.f.corr = { streak: 0, hist: [], single: false, switchedAt: null }; } // a new day re-tests batching if (s.f.hour !== hour) { s.f.hour = hour; s.f.hourN = 0; }
     const q = (await this.s.storage.get("llmq:" + market)) || []; const need = new Set();
     for (const a of [s.yes, s.no, s.desk]) for (const p of a.positions) need.add(p.symbol);
     let qs = {}; if (need.size) { try { qs = market === "forex" ? await fxQuotes([...need], now) : await quotes([...need]); } catch (e) { out.q_err = String(e).slice(0, 60); } }
     out.closed = this.llmExits(s.yes, qs, now, nowIso, market, 6) + this.llmExits(s.no, qs, now, nowIso, market, 6) + this.llmExits(s.desk, qs, now, nowIso, market, 8);
     if (q.length && s.f.hourN < LLMX.perHour && s.f.dayN < LLMX.perDay && (s.f.failStreak || 0) < LLMX.failStreakMax) {
-      const batch = []; let skipped = 0;
-      while (q.length && batch.length < LLMX.batchMax) { const it0 = q.shift(); const ps = llmPreScreen(it0, s.f.log, now); if (ps.skip) { skipped++; continue; } batch.push(it0); }
+      const batch = []; let skipped = 0; const cap = (s.f.corr && s.f.corr.single) ? 1 : LLMX.batchMax; // correlation guard: single calls once batching judged everything alike
+      while (q.length && batch.length < cap) { const it0 = q.shift(); const ps = llmPreScreen(it0, s.f.log, now); if (ps.skip) { skipped++; continue; } batch.push(it0); }
       out.skipped = skipped; out.batch = batch.length;
       await this.s.storage.put("llmq:" + market, q);
       if (batch.length) {
         const miss = [...new Set(batch.map(x => x.sym))].filter(sy => !qs[sy]); if (miss.length) { try { const got = market === "forex" ? await fxQuotes(miss, now) : await quotes(miss); Object.assign(qs, got); } catch (e) {} }
-        const cx = await this.llmCtx(market);
+        const tfs = batch.map(x => String(x.tf || "")); const cx = await this.llmCtx(market, tfs.find(t => /^(1m|5m|15m)$/.test(t)) || tfs[0] || "");
         const rvL = batch.length === 1 ? [await this.llmReview(batch[0], cx.txt)] : await this.llmReviewBatch(batch, cx.txt);
         let fail = 0;
         for (let i = 0; i < batch.length; i++) { const it = batch[i], rv = rvL[i] || null;
@@ -786,6 +796,9 @@ export class Bot {
           s.f.log.push(rec); if (s.f.log.length > 300) s.f.log = s.f.log.slice(-300); out.review = rec;
           if (qq && !qq.stale && rv && (rv.ok === true || rv.ok === false) && (it.kind || "pool") === "pool") { const acct = rv.ok ? s.yes : s.no; if (acct.positions.length < 6 && !acct.positions.some(p => p.symbol === it.sym)) { this.llmOpen(acct, market, it, qq, now, nowIso, rv, 6); out.opened = rv.ok ? "yes" : "no"; } }
         }
+        if (batch.length >= 2) { const dirs = rvL.filter(v => v && (v.ok === true || v.ok === false)).map(v => v.ok ? 1 : 0); const before = !!(s.f.corr && s.f.corr.single);
+          s.f.corr = llmCorr(dirs, s.f.corr);
+          if (s.f.corr.single && !before) { s.f.corr.switchedAt = nowIso; s.f.log.push({ at: nowIso, verdict: "corr-switch", reason: "batches judged alike: streak " + s.f.corr.streak + ", same-direction " + s.f.corr.samePct + "% over " + s.f.corr.hist.length, conf: 0, provider: null }); out.corr_switch = true; } }
         s.f.failStreak = fail === batch.length ? (s.f.failStreak || 0) + 1 : 0;
         if (s.f.failStreak >= LLMX.failStreakMax) { s.f.degraded = hour; out.degraded = true; }
       }
@@ -794,7 +807,7 @@ export class Bot {
     await this.llmSave(market, s); return out; }
   async llmDash(market) { const s = await this.llmLoad(market); const q = (await this.s.storage.get("llmq:" + market)) || [];
     const stat = k => { const n = k.closed.length, w = k.closed.filter(t => t.pnl > 0).length; return { trades: n, wins: w, losses: n - w, winrate: n ? rnd(w / n * 100, 1) : 0, pnl: rnd(k.closed.reduce((a, t) => a + t.pnl, 0), 2), balance: rnd(k.balance, 2), open: k.positions.length, gate: n + "/30" }; };
-    return { market, at: iso(Date.now()), filter: { approved: s.f.n.appr, rejected: s.f.n.rej, failed: s.f.n.err, unfiltered: s.f.n.unf || 0, queued: q.length, today: s.f.dayN, this_hour: s.f.hourN, failStreak: s.f.failStreak || 0, degradedHour: s.f.degraded || null, ctxAgeMin: null, last: s.f.log.slice(-12).reverse() }, yes: stat(s.yes), no: stat(s.no), desk: Object.assign(stat(s.desk), { last: s.desk.log.slice(-3).reverse() }) }; }
+    return { market, at: iso(Date.now()), filter: { approved: s.f.n.appr, rejected: s.f.n.rej, failed: s.f.n.err, unfiltered: s.f.n.unf || 0, queued: q.length, today: s.f.dayN, this_hour: s.f.hourN, failStreak: s.f.failStreak || 0, degradedHour: s.f.degraded || null, corr: s.f.corr ? { streak: s.f.corr.streak || 0, samePct: s.f.corr.samePct || 0, single: !!s.f.corr.single, switchedAt: s.f.corr.switchedAt || null, n: (s.f.corr.hist || []).length } : null, last: s.f.log.slice(-12).reverse() }, yes: stat(s.yes), no: stat(s.no), desk: Object.assign(stat(s.desk), { last: s.desk.log.slice(-3).reverse() }) }; }
   // read-only chat: the paired chat's free text is answered by the LLM from live state. It cannot change anything.
   async deployedCtx() { const flags = {}; try { const cfg = (await this.s.storage.get("cfg")) || {}; flags.owner_settings = cfg; const st = await this.load("crypto"); flags.position_alerts_2pct = st.meta.pos_alert !== false; flags.weight_tuning = st.meta.tune || "defaults (no tuning yet, needs 30+ closed trades per group)"; flags.filters_today = st.meta.fday || null; const ec = await this.s.storage.get("evcal"); flags.events_calendar_events_loaded = ec ? (ec.ev || []).length : 0; flags.snapshot_status = (await this.s.storage.get("snap_status")) || null; flags.github_backup = "daily 06:20 UTC from evo-control to a private repo (cron)"; } catch (e) { flags.err = "partial"; } return { flags, src: { changelog: getChangelog(), features: FEATURES, symbols: CODE_INDEX, flags } }; }
   // self-audit: compares the assistant's own beliefs (chat summary, its past claims, sent suggestions) against what is really deployed (git commits, feature list, code symbols, live flags); corrections must cite evidence that exists in that corpus

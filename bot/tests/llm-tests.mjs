@@ -1,4 +1,4 @@
-import { Bot, parseLlmReview, parseLlmDesk, parseLlmBatch, llmPreScreen, llmChat, LLMX } from "./worker.mjs";
+import { Bot, parseLlmReview, parseLlmDesk, parseLlmBatch, llmPreScreen, llmCorr, llmChat, LLMX } from "./worker.mjs";
 import assert from "assert";
 
 // --- filter review parsing: strict JSON only, anything else is a failed call (never a silent approve)
@@ -82,3 +82,21 @@ console.log("LLM EXPERIMENT TESTS OK");
   globalThis.fetch = realFetch;
 }
 console.log("LLM COOLDOWN TESTS OK");
+
+// --- correlation guard: three batches in a row judged alike switch to one call per candidate
+{
+  let c = llmCorr([1, 1, 1], null); assert.equal(c.single, false, "one all-approve batch is not enough");
+  c = llmCorr([1, 1], c); assert.equal(c.streak, 2); assert.equal(c.single, false);
+  c = llmCorr([1, 0, 1], c); assert.equal(c.streak, 0, "a mixed batch breaks the streak");
+  c = llmCorr([1, 1], c); c = llmCorr([1, 1], c); c = llmCorr([1, 1], c);
+  assert.equal(c.streak, 3); assert.equal(c.single, true, "3 all-alike batches in a row switch to single calls");
+  let d = llmCorr([1, 0], null); d = llmCorr([0, 1], d); d = llmCorr([1, 0], d); d = llmCorr([0, 1], d);
+  assert.equal(d.single, false, "alternating batches never switch");
+  let e = null; for (let i = 0; i < 10; i++) e = llmCorr([1, 1, 1, 1, 1, 1, 1, 1, 1, 0], e);
+  assert.equal(e.hist.length, LLMX.corrWindow, "the histogram keeps only the last 20 verdicts");
+  assert.ok(e.samePct > 80, "18 of 20 the same direction is above 80%: " + e.samePct);
+  assert.equal(e.single, true, "a >80% same-direction window over 20 candidates switches too");
+  let f = null; for (let i = 0; i < 10; i++) f = llmCorr([1, 0, 1, 0, 1, 0, 1, 0, 1, 0], f);
+  assert.equal(f.single, false, "a balanced window stays batched: " + f.samePct);
+}
+console.log("LLM CORRELATION TESTS OK");

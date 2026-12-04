@@ -82,7 +82,7 @@ function vote(name, p, x) {
   if (name === "obv") { const e = ema(obv(c, v), p.period | 0); const n = e.length; if (n < 6 || e[n - 1] === null || e[n - 6] === null) return 0; return e[n - 1] > e[n - 6] ? 1 : e[n - 1] < e[n - 6] ? -1 : 0; }
   if (name === "roc") { const r = last(roc(c, p.period | 0)); if (r === null) return 0; return r > 0.3 ? 1 : r < -0.3 ? -1 : 0; }
   if (name === "news") { const m = x.mood; if (typeof m !== "number" || !isFinite(m)) return 0; const th = Math.min(5, Math.max(1, +p.threshold || 2)) / 10; return m >= th ? 1 : m <= -th ? -1 : 0; } // LLM per-symbol news mood (-1..+1), one vote like any other tool; 0 when no fresh mood
-  if (name === "fng") { const m = x.fng; if (typeof m !== "number" || !isFinite(m)) return 0; const th = Math.min(0.9, Math.max(0.05, +p.level || 0.2)); return m >= th ? 1 : m <= -th ? -1 : 0; } // Fear & Greed index (crypto, alternative.me), one market-wide vote; 0 when stale/missing (forex, backtests)
+  if (name === "fng") { const m = x.fng; if (typeof m !== "number" || !isFinite(m)) return 0; const raw = m * 50 + 50; if (p && p.contrarian && raw <= (isFinite(+p.contrarian_at) ? +p.contrarian_at : 10)) return 1; const th = Math.min(0.9, Math.max(0.05, +p.level || 0.2)); return m >= th ? 1 : m <= -th ? -1 : 0; } // opt-in (nnf family only): extreme fear is read as a contrarian BUY; every other genome keeps the linear reading // Fear & Greed index (crypto, alternative.me), one market-wide vote; 0 when stale/missing (forex, backtests)
   return 0;
 }
 function filterTrend(fc) { const c = fc.map(k => k.c); if (c.length < 55) return 0; const f = last(ema(c, 20)), s = last(ema(c, 50)); if (f === null || s === null) return 0; return f > s ? 1 : -1; }
@@ -98,9 +98,10 @@ function nnSpread(nn, IN) { // std of the net's pre-tanh output over a fixed det
   let s = 123456789; const r = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; };
   const zs = []; for (let k = 0; k < 400; k++) { const f = []; for (let i = 0; i < IN; i++) { const u = r(); f.push(u < 0.05 ? -1 : u < 0.1 ? 1 : 0); } zs.push(Math.tanh(nnForward(nn, f))); }
   const m = zs.reduce((a, b) => a + b, 0) / zs.length; return Math.sqrt(zs.reduce((a, b) => a + (b - m) * (b - m), 0) / zs.length); }
-function nnMake(r, tf, id, market) { const names = Object.keys(TOOL_DEFAULTS); const tools = {}; const nt = 4 + Math.floor(r() * 3);
+function nnMake(r, tf, id, market, opts) { const names = Object.keys(TOOL_DEFAULTS); const tools = {}; const nt = 4 + Math.floor(r() * 3);
   while (Object.keys(tools).length < nt) { const n = names[Math.floor(r() * names.length)]; if (!tools[n]) tools[n] = Object.assign({}, TOOL_DEFAULTS[n]); }
   if (market === "crypto" && !tools.fng) tools.fng = Object.assign({}, TOOL_DEFAULTS.fng); // F&G is always one of the NN's inputs on crypto
+  if (opts && opts.fngContrarian && tools.fng) { tools.fng.contrarian = true; tools.fng.contrarian_at = 10; } // nnf family: extreme fear (raw <= 10) votes buy instead of sell
   const IN = Object.keys(tools).length + 1, H = 8; const w = () => rnd(r() * 0.6 - 0.3, 4); const L = HOLD_H[tf] || HOLD_H["1h"];
   const nn = { h: H, w1: Array.from({ length: H * IN }, w), b1: Array.from({ length: H }, w), w2: Array.from({ length: H }, w), b2: rnd(r() * 0.2 - 0.1, 4), thr: 1.6, tv: 4 };
   for (let t = 0; t < 6 && nnSpread(nn, IN) < 0.02; t++) { nn.w1 = Array.from({ length: H * IN }, w); nn.b1 = Array.from({ length: H }, w); nn.w2 = Array.from({ length: H }, w); nn.b2 = rnd(r() * 0.2 - 0.1, 4); } // re-draw near-constant newborns: a net whose output barely moves can never clear its own relative gate
@@ -492,6 +493,10 @@ export class Bot {
     if (!st.meta.nn_seeded) { st.meta.nn_seeded = iso(now); const r2 = mkRng("nn-seed:" + market);
       for (const tf of Object.keys(st.accounts)) for (let k = 0; k < 2; k++) { const g = nnMake(r2, tf, "nn-" + tf + "-" + k, market); g.born = now; st.gpop.push(g); }
       st.change_log = st.change_log || []; st.change_log.push({ ts: iso(now), type: "nn-seed", note: "شبكات عصبية (MLP) تغلف المنظومة: جينومان لكل فريم دخلوا التدريب (ظل فقط) — نفس قواعد الترقية: 30 صفقة أمامية + البوابات" });
+      st.dirty = true; }
+    if (market === "crypto" && !st.meta.nnf_seeded) { st.meta.nnf_seeded = iso(now); const r3 = mkRng("nnf-seed:" + market);
+      for (const tf of Object.keys(st.accounts)) { const g = nnMake(r3, tf, "nnf-" + tf + "-0", market, { fngContrarian: true }); g.born = now; st.gpop.push(g); }
+      st.change_log = st.change_log || []; st.change_log.push({ ts: iso(now), type: "nnf-seed", note: "جينوم شبكة عصبية لكل فريم (كريبتو) بيقرا الخوف الشديد (مؤشر <= 10) كشراء عكسي بدل البيع — تدريب ظل فقط، ونفس قواعد الترقية: 30 صفقة أمامية + البوابات" });
       st.dirty = true; }
     const cid = new Set(Object.values(st.follows || {})); st.pop = st.gpop.filter(x => st.accounts[x.tf] && !cid.has(x.id));
   }

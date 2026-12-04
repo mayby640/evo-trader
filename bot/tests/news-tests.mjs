@@ -10,8 +10,8 @@ assert.deepEqual(parseAiAlerts('{"alerts":[{"i":1,"symbols":["FAKE"],"risk":"hig
 assert.deepEqual(parseAiAlerts("not json",2,"crypto"),[]);
 console.log("NEWS UNIT OK");
 // integration with mocked RSS + AI, real quotes
-const realFetch=globalThis.fetch; let mockXml="<rss><channel></channel></rss>";
-globalThis.fetch=async(u,o)=>{ const us=String(u); if(/coindesk|cointelegraph/.test(us)) return new Response(mockXml,{status:200}); return realFetch(u,o); };
+const realFetch=globalThis.fetch; let mockXml="<rss><channel></channel></rss>"; let mockPx=null;
+globalThis.fetch=async(u,o)=>{ const us=String(u); if(/coindesk|cointelegraph/.test(us)) return new Response(mockXml,{status:200}); if(mockPx&&/binance\.us\/api\/v3\/ticker\/bookTicker/.test(us)){ const sy=JSON.parse(new URL(us).searchParams.get("symbols")); return new Response(JSON.stringify(sy.map(x=>({symbol:x,bidPrice:String(mockPx),askPrice:String(mockPx)}))),{status:200,headers:{"content-type":"application/json"}}); } return realFetch(u,o); };
 const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v));
 const s={storage:{get:async k=>store.has(k)?clone(store.get(k)):undefined,put:async(k,v)=>{ if(typeof k==="object"&&v===undefined){for(const [x,y] of Object.entries(k))store.set(x,clone(y));} else store.set(k,clone(v)); },delete:async k=>store.delete(k)}};
 let aiCalls=0, aiAnswer='{"alerts":[{"i":1,"symbols":["BTC"],"risk":"high","reason_ar":"اختراق منصة"}]}';
@@ -89,7 +89,9 @@ let bad=await b.fetch(new Request("https://do/control?market=crypto&action=close
     mockXml=mk("Bitcoin ETF inflows surge to record, SEC signals approval"); reset(); const idx=Math.min(15,((store.get("st:crypto").news.recent||[]).length)+1);
     ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"x","items":[{"i":'+idx+',"s":{"BTC":0.7}}]}'); r=await b.tick("crypto"); let imp=store.get("nimp:crypto"); assert(imp&&imp.items.length>=1,"item logged"); const it=imp.items.find(x=>x.s&&x.s.BTCUSDT===0.7); assert(it&&it.p0.BTCUSDT>0&&it.src&&it.src.includes("co")&&!it.done,"scored item logged with price and source: "+JSON.stringify(imp.items.map(x=>x.s)));
     assert(store.get("st:crypto").news.mood.BTCUSDT&&store.get("st:crypto").news.mood.BTCUSDT.s>0&&store.get("st:crypto").news.mood.BTCUSDT.s<=0.7*0.31*0.71+0.001,"single source, unmeasured: prior weight 0.3 and x0.7 single-source dampening");
-    it.due=Date.now()-1000; it.p0.BTCUSDT=it.p0.BTCUSDT/1.02; store.set("nimp:crypto",imp); mockXml="<rss><channel></channel></rss>"; reset(); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"x","items":[]}'); r=await b.tick("crypto"); imp=store.get("nimp:crypto"); const rec=imp.src[it.src]; assert(rec&&rec.n===1&&rec.dir_n===1&&rec.dir_ok===1&&rec.moved_n===1,"measured: "+JSON.stringify(rec));
+    // pin the quote so the measured move does not depend on live prices or current volatility (a 2% move against live 1h ATR was flaky)
+    it.due=Date.now()-1000; mockPx=it.p0.BTCUSDT; it.p0.BTCUSDT=it.p0.BTCUSDT/1.25;
+    store.set("nimp:crypto",imp); mockXml="<rss><channel></channel></rss>"; reset(); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"x","items":[]}'); r=await b.tick("crypto"); mockPx=null; imp=store.get("nimp:crypto"); const rec=imp.src[it.src]; assert(rec&&rec.n===1&&rec.dir_n===1&&rec.dir_ok===1&&rec.moved_n===1,"measured: "+JSON.stringify(rec));
     const sm=store.get("st:crypto").news.src_summary.find(x=>x.src===it.src); assert(sm&&sm.n===1&&sm.acc_pct===100&&sm.w===0.3,"1 sample keeps prior weight"); assert(store.get("st:crypto").news.impact_recent.length>=1&&store.get("st:crypto").news.impact_recent[0].ok===true); }
   // daily cap shared
   reset(); st=store.get("st:crypto"); st.news.ai_calls=300; store.set("st:crypto",st); const c0=aiCalls; r=await b.tick("crypto"); assert.equal(r.news.assess,"daily-cap"); assert.equal(aiCalls,c0);

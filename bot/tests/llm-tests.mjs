@@ -1,4 +1,4 @@
-import { Bot, parseLlmReview, parseLlmDesk, parseLlmBatch, llmPreScreen, llmCorr, deskDue, llmChat, LLMX } from "./worker.mjs";
+import { Bot, parseLlmReview, parseLlmDesk, parseLlmBatch, llmPreScreen, llmCorr, deskDue, llmChat, LLMX, vote, nnMake } from "./worker.mjs";
 import assert from "assert";
 
 // --- filter review parsing: strict JSON only, anything else is a failed call (never a silent approve)
@@ -111,3 +111,26 @@ console.log("LLM CORRELATION TESTS OK");
   assert.equal(deskDue({ hour: "2026-12-04T07", tries: 3, lastTry: now - 60 * 60000 }, H, now, 3, 900000), false, "three attempts exhaust the hour");
 }
 console.log("LLM DESK GAP TESTS OK");
+
+// --- extreme fear read as a contrarian BUY (nnf family only): opt-in flag, default reading untouched
+{
+  assert.equal(vote("fng", { level: 0.2 }, { fng: -0.9 }), -1, "default genome: extreme fear still votes sell (index 5)");
+  assert.equal(vote("fng", { contrarian: true }, { fng: -0.9 }), 1, "contrarian genome: index 5 votes buy");
+  assert.equal(vote("fng", { contrarian: true }, { fng: -0.8 }), 1, "index 10 (the boundary) votes buy");
+  assert.equal(vote("fng", { contrarian: true }, { fng: -0.78 }), -1, "index 11 is above the extreme-fear line: normal sell vote");
+  assert.equal(vote("fng", { contrarian: true }, { fng: 0.1 }), 0, "the neutral band is unchanged for a contrarian genome");
+  assert.equal(vote("fng", { contrarian: true }, { fng: 0.9 }), 1, "greed still votes buy for a contrarian genome");
+  assert.equal(vote("fng", { contrarian: true }, { fng: null }), 0, "missing index is still no vote");
+  assert.equal(vote("fng", { contrarian: true, contrarian_at: 20 }, { fng: -0.7 }), 1, "the line is configurable per genome");
+  const lcg = (seed => () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648))(7);
+  const g1 = nnMake(lcg, "1h", "nn-1h-0", "crypto");
+  assert.equal(g1.source, "nn");
+  assert.ok(!g1.tools.fng || !g1.tools.fng.contrarian, "an existing nn genome keeps the linear fng reading");
+  const g2 = nnMake(lcg, "1h", "nnf-1h-0", "crypto", { fngContrarian: true });
+  assert.equal(g2.tools.fng.contrarian, true, "the nnf genome carries the contrarian flag");
+  assert.equal(g2.tools.fng.contrarian_at, 10, "the nnf genome reads extreme fear at index <= 10");
+  assert.equal(g2.id, "nnf-1h-0");
+  const g3 = nnMake(lcg, "1h", "nnf-1h-1", "forex", { fngContrarian: true });
+  assert.ok(!g3.tools.fng, "forex has no F&G input, so the flag adds nothing");
+}
+console.log("NN FNG CONTRARIAN TESTS OK");

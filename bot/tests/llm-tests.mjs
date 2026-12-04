@@ -1,4 +1,4 @@
-import { Bot, parseLlmReview, parseLlmDesk, LLMX } from "./worker.mjs";
+import { Bot, parseLlmReview, parseLlmDesk, parseLlmBatch, llmPreScreen, LLMX } from "./worker.mjs";
 import assert from "assert";
 
 // --- filter review parsing: strict JSON only, anything else is a failed call (never a silent approve)
@@ -20,6 +20,30 @@ assert.equal(d2.length, 2, "at most 2 positions per desk cycle");
 assert.equal(d2[0].side, "long", "first decision for a symbol wins");
 assert.deepEqual(parseLlmDesk("garbage", syms), []);
 assert.deepEqual(parseLlmDesk('{"decisions":"nope"}', syms), []);
+
+
+// --- batched review: one call for several candidates; a malformed entry is unfiltered, never an approval
+const b2 = parseLlmBatch('{"verdicts":[{"i":0,"approve":true,"confidence":0.9,"reason_ar":"متوافق"},{"i":1,"approve":false,"confidence":0.3,"reason_ar":"متأخر"},{"i":7,"approve":true}]}', 3);
+assert.deepEqual(b2[0], { ok: true, conf: 0.9, reason: "متوافق" });
+assert.deepEqual(b2[1], { ok: false, conf: 0.3, reason: "متأخر" });
+assert.equal(b2[2], null, "a candidate the model skipped stays unfiltered, not approved");
+assert.equal(parseLlmBatch('{"verdicts":[{"i":0,"approve":"yes"}]}', 1)[0], null, "non-boolean verdict is unfiltered");
+assert.equal(parseLlmBatch("no json here", 2), null, "prose is a failed call");
+assert.equal(parseLlmBatch('{"decisions":[]}', 2), null, "wrong shape is a failed call");
+
+// --- deterministic pre-screen: duplicates and obviously weak candidates never spend a call
+const T0 = Date.parse("2026-12-04T06:00:00Z");
+const log = [{ at: new Date(T0 - 10 * 60000).toISOString(), sym: "BTCUSDT", tf: "5m", side: 1 }];
+assert.equal(llmPreScreen({ sym: "BTCUSDT", tf: "5m", side: 1, agreeing: 3, score: 2 }, log, T0).why, "dup", "same symbol/timeframe/side inside 45 min is a duplicate");
+assert.equal(llmPreScreen({ sym: "BTCUSDT", tf: "5m", side: -1, agreeing: 3, score: 2 }, log, T0).skip, false, "opposite side is not a duplicate");
+assert.equal(llmPreScreen({ sym: "BTCUSDT", tf: "5m", side: 1, agreeing: 3, score: 2 }, [{ at: new Date(T0 - 90 * 60000).toISOString(), sym: "BTCUSDT", tf: "5m", side: 1 }], T0).skip, false, "a duplicate older than 45 min passes");
+assert.equal(llmPreScreen({ sym: "ETHUSDT", tf: "5m", side: 1, agreeing: 0, score: 0.4 }, [], T0).why, "weak", "no agreeing tools and a tiny score is skipped");
+assert.equal(llmPreScreen({ sym: "ETHUSDT", tf: "5m", side: 1, agreeing: 0, score: 1.5 }, [], T0).skip, false, "a strong score still gets reviewed");
+assert.equal(llmPreScreen({ sym: "ETHUSDT", tf: "5m", side: 1, agreeing: 2, score: 0.2 }, [], T0).skip, false, "agreeing tools still get reviewed");
+
+// --- context cache: one build, reused inside the TTL
+const store3 = new Map();
+const b3 = new Bot({ storage: { get: async k => store3.get(k), put: async (k, v) => { store3.set(k, v); }, delete: async k => store3.delete(k) } }, {});
 
 // --- exit engine for the experiment accounts: stop, target, timeout, and a stale quote never closes anything
 const store = new Map();

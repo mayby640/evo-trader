@@ -46,17 +46,17 @@
    "status": "جمع بيانات"
   },
   "4h": {
-   "wins": 1,
-   "losses": 4,
-   "trades": 5,
-   "net_pct": -4.795,
-   "last_closed": "2026-11-30T08:05:45Z",
+   "wins": 2,
+   "losses": 6,
+   "trades": 8,
+   "net_pct": -4.444,
+   "last_closed": "2026-12-03T22:34:44Z",
    "keys_at_last": [
-    "DOTUSDT|2026-11-29T12:02:45Z|2026-11-30T08:05:45Z"
+    "ATOMUSDT|2026-12-03T16:09:45Z|2026-12-03T22:34:44Z"
    ],
    "tier": "main",
-   "win_rate": 0.2,
-   "progress": "5/100",
+   "win_rate": 0.25,
+   "progress": "8/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
@@ -78,6 +78,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-03T20:08:02.788Z",
+ "generated": "2026-12-04T01:18:46.795Z",
  "ready_after": 100
 }

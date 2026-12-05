@@ -46,38 +46,37 @@
    "status": "جمع بيانات"
   },
   "4h": {
-   "wins": 2,
+   "wins": 6,
    "losses": 6,
-   "trades": 8,
-   "net_pct": -4.444,
-   "last_closed": "2026-12-03T22:34:44Z",
+   "trades": 12,
+   "net_pct": 47.435,
+   "last_closed": "2026-12-04T23:09:45Z",
    "keys_at_last": [
-    "ATOMUSDT|2026-12-03T16:09:45Z|2026-12-03T22:34:44Z"
+    "ADAUSDT|2026-12-04T08:08:45Z|2026-12-04T23:09:45Z"
    ],
    "tier": "main",
-   "win_rate": 0.25,
-   "progress": "8/100",
+   "win_rate": 0.5,
+   "progress": "12/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
   "1d": {
-   "wins": 1,
+   "wins": 2,
    "losses": 2,
-   "trades": 3,
-   "net_pct": -1.766,
-   "last_closed": "2026-12-02T05:45:45Z",
+   "trades": 4,
+   "net_pct": 19.842,
+   "last_closed": "2026-12-04T22:47:44Z",
    "keys_at_last": [
-    "BTCUSDT|2026-11-28T19:21:54Z|2026-12-02T05:45:45Z",
-    "ETHUSDT|2026-11-28T19:21:54Z|2026-12-02T05:45:45Z"
+    "BTCUSDT|2026-12-03T00:09:45Z|2026-12-04T22:47:44Z"
    ],
    "tier": "main",
-   "win_rate": 0.333,
-   "progress": "3/100",
+   "win_rate": 0.5,
+   "progress": "4/100",
    "champion_gate": "weak",
    "status": "جمع بيانات"
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-04T19:21:21.204Z",
+ "generated": "2026-12-05T01:20:22.750Z",
  "ready_after": 100
 }

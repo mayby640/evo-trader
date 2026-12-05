@@ -1,17 +1,17 @@
 {
  "tfs": {
   "5m": {
-   "wins": 1,
-   "losses": 0,
-   "trades": 1,
-   "net_pct": 0.281,
-   "last_closed": "2026-11-28T21:31:44Z",
+   "wins": 4,
+   "losses": 1,
+   "trades": 5,
+   "net_pct": 4.416,
+   "last_closed": "2026-12-05T02:41:45Z",
    "keys_at_last": [
-    "LINKUSDT|2026-11-28T20:23:46Z|2026-11-28T21:31:44Z"
+    "XRPUSDT|2026-12-05T02:15:44Z|2026-12-05T02:41:45Z"
    ],
    "tier": "experimental",
-   "win_rate": 1,
-   "progress": "1/100",
+   "win_rate": 0.8,
+   "progress": "5/100",
    "champion_gate": "unknown",
    "status": "جمع بيانات"
   },
@@ -77,6 +77,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-05T01:20:22.750Z",
+ "generated": "2026-12-05T07:19:32.312Z",
  "ready_after": 100
 }

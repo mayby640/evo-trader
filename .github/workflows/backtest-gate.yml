@@ -30,7 +30,9 @@ jobs:
         with:
           node-version: 22
       - name: backtest pre-filter (hidden holdout, promotion veto only)
-        run: node scripts/backtest-gate.mjs --runs 300
+        # both markets: crypto = Binance klines + crypto costs, forex = Yahoo history + forex costs.
+        # before 2026-12-05 this ran crypto only, so every forex genome sat outside the gate.
+        run: node scripts/backtest-gate.mjs --runs 300 --markets crypto,forex
       - name: per-timeframe scoreboard (5m/15m counted apart from 1h/4h/1d)
         continue-on-error: true
         run: node scripts/scoreboard.mjs
@@ -40,7 +42,7 @@ jobs:
           for f in docs/data/backtest-gate.json docs/data/tf-scoreboard.json reports/scoreboard.md; do
             test -s "$f" || { echo "::error::$f missing or empty"; exit 1; }
           done
-          node -e 'const j=JSON.parse(require("fs").readFileSync("docs/data/backtest-gate.json","utf8")); if(!j.genomes||!Object.keys(j.genomes).length) throw new Error("gate json has no genomes"); console.log("gate json ok:", Object.keys(j.genomes).length, "genomes, generated", j.generated)'
+          node -e 'const j=JSON.parse(require("fs").readFileSync("docs/data/backtest-gate.json","utf8")); if(!j.genomes||!Object.keys(j.genomes).length) throw new Error("gate json has no genomes"); for (const m of (j.markets||["crypto"])) { const b=j.by_market&&j.by_market[m]; if(!b||!b.genomes||!Object.keys(b.genomes).length) throw new Error("gate json has no "+m+" verdicts"); } console.log("gate json ok:", Object.keys(j.genomes).length, "genomes flat, generated", j.generated, "|", Object.entries(j.by_market||{}).map(([m,v])=>m+"="+Object.keys(v.genomes).length+" "+JSON.stringify(v.counts)).join(" | "))'
       - name: commit
         run: |
           set -e

@@ -22,7 +22,7 @@ const d1 = JSON.stringify(makeEngine(M, sp.dev).evaluate(g, tf, { randomRuns: 3 
 const data2 = JSON.parse(JSON.stringify(data)); for (const f of Object.keys(data2)) for (const sy of Object.keys(data2[f])) for (const k of data2[f][sy]) if (k.t >= sp.T0) { k.c *= 1.3; k.h *= 1.3; k.o *= 0.8; k.l *= 0.8; }
 const sp2 = splitData(M, data2, tf, 0.6); const d2 = JSON.stringify(makeEngine(M, sp2.dev).evaluate(g, tf, { randomRuns: 3 }).variants.with_cost_gate.strategy);
 ok(d1 === d2, "dev result independent of holdout candles");
-const W = await import("./worker.mjs"); ok(W.btGateOk({ genomes: { a: { verdict: "fail" }, b: { verdict: "weak" } } }, "a") === false && W.btGateOk({ genomes: { b: { verdict: "weak" } } }, "b") && W.btGateOk(null, "x") && W.btGateOk({ genomes: {} }, "x"), "only fail blocks promotion");
+const W = await import("./worker.mjs"); ok(W.btGateOk({ genomes: { a: { verdict: "fail" }, b: { verdict: "weak" }, c: { verdict: "pass" }, d: { verdict: "unknown" } } }, "a") === false && W.btGateOk({ genomes: { b: { verdict: "weak" } } }, "b") === false && W.btGateOk({ genomes: { c: { verdict: "pass" } } }, "c") === true && W.btGateOk({ genomes: { d: { verdict: "unknown" } } }, "d") === false && W.btGateOk(null, "x") === false && W.btGateOk({ genomes: {} }, "x") === false, "promotion needs an explicit pass: fail, weak, unknown and no record all block it");
 const CM = (await import("./worker.mjs")).costMult; ok(CM("5m") === 8 && CM("15m", 4) === 8 && CM("15m", 10) === 10 && CM("1h") === 4 && CM("4h", 6) === 6, "cost gate: 8x floor on 5m/15m, unchanged elsewhere");
 rm(); function rm() { try { execSync(`rm -f ${B} ${MM}`); } catch {} }
 process.exit(fail ? 1 : 0);

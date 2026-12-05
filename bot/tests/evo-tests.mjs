@@ -11,9 +11,14 @@ const sh=b.sh.crypto; const pop1h=st.gpop.filter(g=>g.tf==="1h"&&g.id!==st.follo
 const mk=(p)=>Array.from({length:32},(_,i)=>({pnl:p,pnl_pct:p,opened:"x"+i,closed:"2026-11-28T2"+i+":00:00Z",symbol:"BTCUSDT"}));
 sh[star].acct.closed=mk(2); sh[star].dirty=true; for(const g of pop1h.slice(1)) { if(sh[g.id]) sh[g.id].acct.closed=mk(-1); }
 st.meta.evo_at=0; store.set("st:crypto",st);
-const champ0=st.follows["1h"]; r=await b.tick("crypto"); console.log("evo tick",JSON.stringify({evolved:r.evolved,err:r.evo_err}));
-st=store.get("st:crypto"); console.log("follows 1h",champ0,"->",st.follows["1h"],"expected",star);
-assert.equal(st.follows["1h"],star); 
+const champ0=st.follows["1h"]; r=await b.tick("crypto"); console.log("evo tick (no gate verdict, no random baseline)",JSON.stringify({evolved:r.evolved,err:r.evo_err}));
+st=store.get("st:crypto"); assert.equal(st.follows["1h"],champ0,"owner rule 2026-12-05: no backtest pass and no random baseline = no promotion");
+assert((st.meta.rejects||[]).some(x=>x.tf==="1h"&&x.id===star),"the blocked challenger is recorded with a reason: "+JSON.stringify((st.meta.rejects||[]).slice(-2)));
+// now hand it exactly what the rule requires: an explicit pass verdict and a random baseline of >=30 trades
+store.set("btgate",{at:Date.now(),gate:{genomes:{[star]:{verdict:"pass",holdout_n:120}}}}); store.set("rbsum:crypto",{ts:new Date().toISOString(),tfs:{"1h":{random_trades:40,random_mean_pct:-1}}}); b.randBaseline=async()=>{}; // keep the seeded baseline: the live baseline writer would overwrite it inside the tick
+st=store.get("st:crypto"); st.meta.evo_at=0; store.set("st:crypto",st);
+r=await b.tick("crypto"); st=store.get("st:crypto"); console.log("follows 1h",champ0,"->",st.follows["1h"],"expected",star);
+assert.equal(st.follows["1h"],star);
 r=await b.tick("crypto"); st=store.get("st:crypto"); const sd=store.get("shdash:crypto"); console.log("promotions",JSON.stringify(sd.promotions.map(p=>[p.tf,p.from,p.to,p.training_trades])), "evolution events",sd.evolution.length, "next",sd.next_evolve_at);
 assert(sd.promotions.some(p=>p.to===star&&p.from===champ0)); assert.equal(sd.promotions.filter(p=>p.to===star).length,1);
 assert.equal(Object.keys(st.follows).length,tfs.length);
@@ -39,6 +44,7 @@ assert.deepEqual(rankCands([{sym:"A",score:0.5},{sym:"B",score:-2},{sym:"C",scor
   assert.equal(tagLegacy(st2),2); const c=st2.accounts["1h"].closed; assert.equal(c[0].genome,"g-old"); assert.equal(c[1].genome,"g-mid"); assert.equal(c[2].genome,"g-tagged");
   const own=ownTrades(st2,{}, "1h","g-now",true); assert.equal(own.length,0,"champion fitness only from its own trades (not predecessors')"); }
 const bb=b; { const st3=store.get("st:crypto"); const sh3=bb.sh.crypto; const tf="4h"; const champ=st3.follows[tf]; const cand=st3.gpop.filter(g=>g.tf===tf&&g.id!==champ).map(g=>g.id);
+  store.set("btgate",{at:Date.now(),gate:{genomes:{[cand[0]]:{verdict:"pass",holdout_n:200}}}}); store.set("rbsum:crypto",{ts:new Date().toISOString(),tfs:{"4h":{random_trades:40,random_mean_pct:-1}}}); // owner rule 2026-12-05: promotion needs an explicit pass verdict and a >=30-trade random baseline
   const mkT=(n,p,lastNeg)=>Array.from({length:n},(_,i)=>({pnl:p,pnl_pct:(lastNeg&&i>=n-10)?-0.1:p,opened:"y"+i,closed:"2026-11-28T10:"+String(i).padStart(2,"0")+":00Z",symbol:"BTCUSDT"}));
   const run=async(n,lastNeg)=>{ const st4=store.get("st:crypto"); st4.follows[tf]=champ; st4.accounts[tf].closed=[]; for(const id of cand) if(sh3[id]){ sh3[id].acct.closed=mkT(1,-1,false); sh3[id].dirty=true; } sh3[cand[0]].acct.closed=mkT(n,2,lastNeg); sh3[cand[0]].dirty=true; st4.meta.evo_at=0; store.set("st:crypto",st4); await bb.tick("crypto"); return store.get("st:crypto").follows[tf]; };
   assert.equal(await run(29,false),champ,"29 trades: no promotion"); assert.equal(await run(30,true),champ,"30 trades but recent degradation: no promotion"); assert.equal(await run(30,false),cand[0],"30 clean trades: promoted"); }
@@ -61,11 +67,12 @@ assert.equal(holdCandles(48,"1h"),48); assert.equal(holdCandles(8,"5m"),96); ass
 assert(ctrlOk({headers:new Headers({"x-ctrl-key":"k".repeat(32)})},{CTRL_KEY:"k".repeat(32)})); assert(!ctrlOk({headers:new Headers()},{CTRL_KEY:"k".repeat(32)})); assert(!ctrlOk({headers:new Headers({"x-ctrl-key":"x"})},{CTRL_KEY:"k".repeat(32)})); assert(!ctrlOk({headers:new Headers({"x-ctrl-key":""})},{}));
 console.log("HOLD+QUEUE OK");
 { const tr=n=>Array.from({length:n},()=>({pnl_pct:0.2})); const neg=Array.from({length:10},()=>({pnl_pct:-0.3}));
-  assert(beatsRandom(tr(10),undefined),"no baseline data -> not blocking"); assert(beatsRandom(tr(10),{random_trades:5,random_mean_pct:5}),"baseline under 10 trades is ignored");
+  assert(!beatsRandom(tr(10),undefined),"no baseline data -> blocks promotion"); assert(!beatsRandom(tr(10),{random_trades:5,random_mean_pct:5}),"a baseline under 30 trades blocks promotion");
   assert(beatsRandom(tr(10),{random_trades:30,random_mean_pct:0.1}),"better than random"); assert(!beatsRandom(neg,{random_trades:30,random_mean_pct:-0.1}),"worse than random"); console.log("LIFECYCLE OK"); }
 
 // --- fallback champion: idle tf gets the best-qualified genome; losers keep it idle; grace protects fresh champions
 { const stf=()=>store.get("st:crypto"); const shf=b.sh.crypto;
+  { const all={}; for(const g of store.get("st:crypto").gpop) all[g.id]={verdict:"pass",holdout_n:100}; store.set("btgate",{at:Date.now(),gate:{genomes:all}}); } // fallback is a trader role too: it needs a pass verdict under the 2026-12-05 rule
   const mkW=(n,p)=>Array.from({length:n},(_,i)=>({pnl:p,pnl_pct:p,opened:"z"+i,closed:"2026-11-29T10:"+String(i).padStart(2,"0")+":00Z",symbol:"BTCUSDT"}));
   const force=async()=>{ const x=stf(); x.meta.fb_scan=0; store.set("st:crypto",x); await b.tick("crypto"); return stf(); };
   // 1) idle tf + one qualified genome -> fallback engages, marked as fallback not promotion

@@ -30,7 +30,19 @@ jobs:
           jq length docs/data/calendar.json
       - name: commit
         run: |
+          set -e
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           git add docs/data/calendar.json
-          git diff --cached --quiet || { git commit -m "calendar: refresh" && git pull --rebase -q && git push -q; }
+          if git diff --cached --quiet; then echo "no change to commit"; exit 0; fi
+          git commit -q -m "calendar: refresh"
+          for i in 1 2 3; do
+            git fetch -q origin main
+            git reset --mixed -q origin/main
+            git add docs/data/calendar.json
+            if git diff --cached --quiet; then echo "no change after re-base"; exit 0; fi
+            git commit -q -m "calendar: refresh"
+            if git push -q origin HEAD:main; then echo "pushed on attempt $i"; exit 0; fi
+            echo "push rejected on attempt $i, retrying"; sleep 5
+          done
+          echo "::error::push failed after 3 attempts"; exit 1

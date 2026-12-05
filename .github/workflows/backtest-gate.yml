@@ -9,7 +9,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: evo-backtest-gate
+  # every workflow that writes docs/data/backtest-gate.json, docs/data/tf-scoreboard.json
+  # or reports/scoreboard.md must share this one group
+  group: evo-gate-files
   cancel-in-progress: false
 
 jobs:
@@ -18,6 +20,12 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: sync to the latest main before computing
+        # the gate takes ~15 minutes; computing from a stale checkout is what caused the
+        # 2026-12-05 01:19Z rebase conflict with the 01:07Z dispatch run
+        run: git pull --rebase --autostash -q origin main
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -26,9 +34,30 @@ jobs:
       - name: per-timeframe scoreboard (5m/15m counted apart from 1h/4h/1d)
         continue-on-error: true
         run: node scripts/scoreboard.mjs
+      - name: verify the artifacts were written
+        run: |
+          set -e
+          for f in docs/data/backtest-gate.json docs/data/tf-scoreboard.json reports/scoreboard.md; do
+            test -s "$f" || { echo "::error::$f missing or empty"; exit 1; }
+          done
+          node -e 'const j=JSON.parse(require("fs").readFileSync("docs/data/backtest-gate.json","utf8")); if(!j.genomes||!Object.keys(j.genomes).length) throw new Error("gate json has no genomes"); console.log("gate json ok:", Object.keys(j.genomes).length, "genomes, generated", j.generated)'
       - name: commit
         run: |
+          set -e
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           git add docs/data/backtest-gate.json docs/data/tf-scoreboard.json reports/scoreboard.md
-          git diff --cached --quiet || { git commit -m "backtest-gate: refresh" && git pull --rebase -q && git push -q; }
+          if git diff --cached --quiet; then echo "no change to commit"; exit 0; fi
+          git commit -q -m "backtest-gate: refresh"
+          for i in 1 2 3; do
+            git fetch -q origin main
+            # put the freshly generated files on top of the newest main instead of rebasing a
+            # 15-minute-old commit: generated artifacts never need a 3-way merge
+            git reset --mixed -q origin/main
+            git add docs/data/backtest-gate.json docs/data/tf-scoreboard.json reports/scoreboard.md
+            if git diff --cached --quiet; then echo "no change after re-base"; exit 0; fi
+            git commit -q -m "backtest-gate: refresh"
+            if git push -q origin HEAD:main; then echo "pushed on attempt $i"; exit 0; fi
+            echo "push rejected on attempt $i, retrying"; sleep 5
+          done
+          echo "::error::push failed after 3 attempts"; exit 1

@@ -27,9 +27,20 @@ jobs:
         run: python3 scripts/v4_daily.py
       - name: Commit report and feed
         run: |
+          set -e
           git config user.name "evo-trader-bot"
           git config user.email "evo-trader-bot@users.noreply.github.com"
-          git add reports v4 state
-          git diff --cached --quiet || git commit -m "v4 daily report + LLM feed"
-          git pull --rebase -q origin main || true
-          git push || true
+          git add -A reports v4 state 2>/dev/null || true
+          if git diff --cached --quiet; then echo "no change to commit"; exit 0; fi
+          git commit -q -m "v4 daily report + LLM feed"
+          for i in 1 2 3; do
+            git fetch -q origin main
+            # generated report/feed: put the fresh files on the newest main instead of rebasing
+            git reset --mixed -q origin/main
+            git add -A reports v4 state 2>/dev/null || true
+            if git diff --cached --quiet; then echo "no change after re-base"; exit 0; fi
+            git commit -q -m "v4 daily report + LLM feed"
+            if git push -q origin HEAD:main; then echo "pushed on attempt $i"; exit 0; fi
+            echo "push rejected on attempt $i, retrying"; sleep 5
+          done
+          echo "::error::push failed after 3 attempts — the day's report was NOT saved"; exit 1

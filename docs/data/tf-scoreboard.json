@@ -47,16 +47,16 @@
   },
   "4h": {
    "wins": 6,
-   "losses": 6,
-   "trades": 12,
-   "net_pct": 47.435,
-   "last_closed": "2026-12-04T23:09:45Z",
+   "losses": 10,
+   "trades": 16,
+   "net_pct": 26.549,
+   "last_closed": "2026-12-06T12:40:44Z",
    "keys_at_last": [
-    "ADAUSDT|2026-12-04T08:08:45Z|2026-12-04T23:09:45Z"
+    "BTCUSDT|2026-12-05T04:04:45Z|2026-12-06T12:40:44Z"
    ],
    "tier": "main",
-   "win_rate": 0.5,
-   "progress": "12/100",
+   "win_rate": 0.375,
+   "progress": "16/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
@@ -77,6 +77,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-06T08:20:51.850Z",
+ "generated": "2026-12-06T13:24:50.428Z",
  "ready_after": 100
 }

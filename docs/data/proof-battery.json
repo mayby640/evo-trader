@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-02T00:19:40.904Z",
+ "generated": "2026-12-07T15:06:28.308Z",
  "quick": false,
  "universe": [
   "BTCUSDT",
@@ -19,36 +19,36 @@
  ],
  "span": {
   "from": "2020-09-22",
-  "to": "2026-12-01",
-  "years": 6.19
+  "to": "2026-12-06",
+  "years": 6.2
  },
- "buyhold_equal_weight_pct": 908.56,
+ "buyhold_equal_weight_pct": 746.27,
  "criteria": "pass requires: n>=100; net>0 at x4 fees (gate tightened 4x too); positive net in >=2 of 3 regimes; positive net in >=60% of years; beats equal-weight buy-and-hold; p<0.05 vs worst of random/short/long; maxDD<=30%. Pre-registered 2026-12-02 before results.",
  "candidates": {
   "g-ec2cff": {
    "tf": "1d",
    "benchmark": false,
    "full_cost": {
-    "n": 659,
-    "sum": 1417.84,
-    "mean": 2.152,
-    "win": 0.458,
+    "n": 661,
+    "sum": 1468.35,
+    "mean": 2.221,
+    "win": 0.46,
     "maxdd": 416.12
    },
    "x4_cost": {
-    "n": 659,
-    "sum": 1022.44,
-    "mean": 1.552,
-    "win": 0.44,
+    "n": 661,
+    "sum": 1071.75,
+    "mean": 1.621,
+    "win": 0.442,
     "maxdd": 498.93
    },
    "equity_x1": {
-    "equity": 4.784,
+    "equity": 5.078,
     "maxdd_pct": 39.99,
     "size_frac": 0.12
    },
    "equity_x4": {
-    "equity": 2.979,
+    "equity": 3.158,
     "maxdd_pct": 45.68,
     "size_frac": 0.12
    },
@@ -96,10 +96,10 @@
      "maxdd": 107.41
     },
     "2026": {
-     "n": 80,
-     "sum": 258.47,
-     "mean": 3.231,
-     "win": 0.588,
+     "n": 82,
+     "sum": 308.98,
+     "mean": 3.768,
+     "win": 0.598,
      "maxdd": 47.36
     }
    },
@@ -119,14 +119,14 @@
      "maxdd": 251.68
     },
     "bear": {
-     "n": 97,
-     "sum": 36.97,
-     "mean": 0.381,
-     "win": 0.423,
+     "n": 99,
+     "sum": 87.48,
+     "mean": 0.884,
+     "win": 0.434,
      "maxdd": 228.92
     }
    },
-   "p_vs_baselines": 0.0198,
+   "p_vs_baselines": 0.0099,
    "checks": {
     "n100": true,
     "net_x4": true,
@@ -142,26 +142,26 @@
    "tf": "1d",
    "benchmark": false,
    "full_cost": {
-    "n": 899,
-    "sum": 1011.71,
-    "mean": 1.125,
-    "win": 0.521,
+    "n": 904,
+    "sum": 1074.11,
+    "mean": 1.188,
+    "win": 0.523,
     "maxdd": 333.27
    },
    "x4_cost": {
-    "n": 888,
-    "sum": 527.15,
-    "mean": 0.594,
-    "win": 0.523,
+    "n": 893,
+    "sum": 586.54,
+    "mean": 0.657,
+    "win": 0.525,
     "maxdd": 402.28
    },
    "equity_x1": {
-    "equity": 1.802,
+    "equity": 1.872,
     "maxdd_pct": 18.62,
     "size_frac": 0.061
    },
    "equity_x4": {
-    "equity": 1.341,
+    "equity": 1.39,
     "maxdd_pct": 21.98,
     "size_frac": 0.061
    },
@@ -209,10 +209,10 @@
      "maxdd": 68.72
     },
     "2026": {
-     "n": 127,
-     "sum": 181.31,
-     "mean": 1.428,
-     "win": 0.551,
+     "n": 132,
+     "sum": 243.7,
+     "mean": 1.846,
+     "win": 0.568,
      "maxdd": 92.66
     }
    },
@@ -232,14 +232,14 @@
      "maxdd": 115.69
     },
     "bear": {
-     "n": 130,
-     "sum": 2.42,
-     "mean": 0.019,
-     "win": 0.462,
+     "n": 135,
+     "sum": 64.82,
+     "mean": 0.48,
+     "win": 0.481,
      "maxdd": 264.88
     }
    },
-   "p_vs_baselines": 0.0396,
+   "p_vs_baselines": 0.0099,
    "checks": {
     "n100": true,
     "net_x4": true,
@@ -255,26 +255,26 @@
    "tf": "1d",
    "benchmark": false,
    "full_cost": {
-    "n": 616,
-    "sum": 1387.01,
-    "mean": 2.252,
-    "win": 0.445,
+    "n": 618,
+    "sum": 1438.33,
+    "mean": 2.327,
+    "win": 0.447,
     "maxdd": 314.52
    },
    "x4_cost": {
-    "n": 616,
-    "sum": 1017.39,
-    "mean": 1.652,
-    "win": 0.432,
+    "n": 618,
+    "sum": 1067.52,
+    "mean": 1.727,
+    "win": 0.434,
     "maxdd": 417.9
    },
    "equity_x1": {
-    "equity": 4.636,
+    "equity": 4.926,
     "maxdd_pct": 31.87,
     "size_frac": 0.12
    },
    "equity_x4": {
-    "equity": 2.978,
+    "equity": 3.16,
     "maxdd_pct": 41.18,
     "size_frac": 0.12
    },
@@ -322,10 +322,10 @@
      "maxdd": 136.59
     },
     "2026": {
-     "n": 74,
-     "sum": 283.76,
-     "mean": 3.835,
-     "win": 0.581,
+     "n": 76,
+     "sum": 335.08,
+     "mean": 4.409,
+     "win": 0.592,
      "maxdd": 59.17
     }
    },
@@ -345,14 +345,14 @@
      "maxdd": 256.85
     },
     "bear": {
-     "n": 88,
-     "sum": 151.6,
-     "mean": 1.723,
-     "win": 0.489,
+     "n": 90,
+     "sum": 202.92,
+     "mean": 2.255,
+     "win": 0.5,
      "maxdd": 160.81
     }
    },
-   "p_vs_baselines": 0.0198,
+   "p_vs_baselines": 0.0099,
    "checks": {
     "n100": true,
     "net_x4": true,
@@ -364,30 +364,143 @@
    },
    "verdict": "NOT PROVEN"
   },
+  "g-015e5d": {
+   "tf": "4h",
+   "benchmark": false,
+   "full_cost": {
+    "n": 2836,
+    "sum": 697.98,
+    "mean": 0.246,
+    "win": 0.386,
+    "maxdd": 408.3
+   },
+   "x4_cost": {
+    "n": 2781,
+    "sum": -988.98,
+    "mean": -0.356,
+    "win": 0.349,
+    "maxdd": 1545.46
+   },
+   "equity_x1": {
+    "equity": 2.051,
+    "maxdd_pct": 40.31,
+    "size_frac": 0.12
+   },
+   "equity_x4": {
+    "equity": 0.271,
+    "maxdd_pct": 85.55,
+    "size_frac": 0.12
+   },
+   "years": {
+    "2020": {
+     "n": 126,
+     "sum": 22.1,
+     "mean": 0.175,
+     "win": 0.373,
+     "maxdd": 140.59
+    },
+    "2021": {
+     "n": 468,
+     "sum": 559.28,
+     "mean": 1.195,
+     "win": 0.41,
+     "maxdd": 256.67
+    },
+    "2022": {
+     "n": 398,
+     "sum": 146.05,
+     "mean": 0.367,
+     "win": 0.405,
+     "maxdd": 192.85
+    },
+    "2023": {
+     "n": 484,
+     "sum": -56.83,
+     "mean": -0.117,
+     "win": 0.36,
+     "maxdd": 224.33
+    },
+    "2024": {
+     "n": 482,
+     "sum": -113.23,
+     "mean": -0.235,
+     "win": 0.367,
+     "maxdd": 326.03
+    },
+    "2025": {
+     "n": 450,
+     "sum": 28.19,
+     "mean": 0.063,
+     "win": 0.38,
+     "maxdd": 186.17
+    },
+    "2026": {
+     "n": 428,
+     "sum": 112.41,
+     "mean": 0.263,
+     "win": 0.402,
+     "maxdd": 175.57
+    }
+   },
+   "regimes": {
+    "range": {
+     "n": 1294,
+     "sum": 91.75,
+     "mean": 0.071,
+     "win": 0.382,
+     "maxdd": 344.98
+    },
+    "bull": {
+     "n": 1094,
+     "sum": 648.33,
+     "mean": 0.593,
+     "win": 0.387,
+     "maxdd": 225.06
+    },
+    "bear": {
+     "n": 448,
+     "sum": -42.11,
+     "mean": -0.094,
+     "win": 0.395,
+     "maxdd": 167.12
+    }
+   },
+   "p_vs_baselines": 0.0198,
+   "checks": {
+    "n100": true,
+    "net_x4": false,
+    "regimes_2of3": true,
+    "years_60pct": true,
+    "beats_bh": false,
+    "p05": true,
+    "dd30": false
+   },
+   "verdict": "NOT PROVEN"
+  },
   "x4h-1": {
    "tf": "4h",
    "benchmark": false,
    "full_cost": {
-    "n": 1063,
-    "sum": 1206.31,
-    "mean": 1.135,
-    "win": 0.429,
+    "n": 1068,
+    "sum": 1288.38,
+    "mean": 1.206,
+    "win": 0.432,
     "maxdd": 260.36
    },
    "x4_cost": {
-    "n": 1060,
-    "sum": 590.7,
-    "mean": 0.557,
-    "win": 0.423,
+    "n": 1065,
+    "sum": 669.77,
+    "mean": 0.629,
+    "win": 0.425,
     "maxdd": 394.02
    },
    "equity_x1": {
-    "equity": 3.738,
+    "equity": 4.121,
     "maxdd_pct": 27.32,
     "size_frac": 0.12
    },
    "equity_x4": {
-    "equity": 1.786,
+    "equity": 1.962,
     "maxdd_pct": 39.39,
     "size_frac": 0.12
    },
@@ -435,10 +548,10 @@
      "maxdd": 107.3
     },
     "2026": {
-     "n": 151,
-     "sum": 80.77,
-     "mean": 0.535,
-     "win": 0.397,
+     "n": 156,
+     "sum": 162.84,
+     "mean": 1.044,
+     "win": 0.417,
      "maxdd": 172.31
     }
    },
@@ -458,49 +571,49 @@
      "maxdd": 185.11
     },
     "bear": {
-     "n": 185,
-     "sum": -0.84,
-     "mean": -0.005,
-     "win": 0.373,
+     "n": 190,
+     "sum": 81.23,
+     "mean": 0.428,
+     "win": 0.389,
      "maxdd": 215.67
     }
    },
-   "p_vs_baselines": 0.0594,
+   "p_vs_baselines": 0.0099,
    "checks": {
     "n100": true,
     "net_x4": true,
     "regimes_2of3": true,
     "years_60pct": true,
     "beats_bh": true,
-    "p05": false,
+    "p05": true,
     "dd30": true
    },
-   "verdict": "NOT PROVEN"
+   "verdict": "PASS"
   },
   "x4h-2": {
    "tf": "4h",
    "benchmark": false,
    "full_cost": {
-    "n": 1396,
-    "sum": 1047.57,
-    "mean": 0.75,
-    "win": 0.426,
+    "n": 1405,
+    "sum": 1130.09,
+    "mean": 0.804,
+    "win": 0.429,
     "maxdd": 271.64
    },
    "x4_cost": {
-    "n": 1355,
-    "sum": 226.88,
-    "mean": 0.167,
-    "win": 0.425,
+    "n": 1362,
+    "sum": 294.6,
+    "mean": 0.216,
+    "win": 0.428,
     "maxdd": 497.54
    },
    "equity_x1": {
-    "equity": 3.083,
+    "equity": 3.401,
     "maxdd_pct": 28.35,
     "size_frac": 0.12
    },
    "equity_x4": {
-    "equity": 1.152,
+    "equity": 1.248,
     "maxdd_pct": 47.5,
     "size_frac": 0.12
    },
@@ -548,10 +661,10 @@
      "maxdd": 148.06
     },
     "2026": {
-     "n": 185,
-     "sum": 204.7,
-     "mean": 1.106,
-     "win": 0.449,
+     "n": 194,
+     "sum": 287.21,
+     "mean": 1.48,
+     "win": 0.469,
      "maxdd": 99.51
     }
    },
@@ -571,10 +684,10 @@
      "maxdd": 209.38
     },
     "bear": {
-     "n": 222,
-     "sum": 4.29,
-     "mean": 0.019,
-     "win": 0.378,
+     "n": 231,
+     "sum": 86.81,
+     "mean": 0.376,
+     "win": 0.398,
      "maxdd": 203.63
     }
    },
@@ -594,26 +707,26 @@
    "tf": "4h",
    "benchmark": false,
    "full_cost": {
-    "n": 1089,
-    "sum": 1255.58,
-    "mean": 1.153,
-    "win": 0.471,
+    "n": 1096,
+    "sum": 1332.18,
+    "mean": 1.215,
+    "win": 0.474,
     "maxdd": 266.2
    },
    "x4_cost": {
-    "n": 1080,
-    "sum": 616.99,
-    "mean": 0.571,
-    "win": 0.458,
+    "n": 1086,
+    "sum": 675.74,
+    "mean": 0.622,
+    "win": 0.46,
     "maxdd": 359.04
    },
    "equity_x1": {
-    "equity": 3.957,
+    "equity": 4.335,
     "maxdd_pct": 27.68,
     "size_frac": 0.12
    },
    "equity_x4": {
-    "equity": 1.838,
+    "equity": 1.971,
     "maxdd_pct": 36.05,
     "size_frac": 0.12
    },
@@ -661,19 +774,19 @@
      "maxdd": 119.83
     },
     "2026": {
-     "n": 153,
-     "sum": 193.05,
-     "mean": 1.262,
-     "win": 0.503,
+     "n": 160,
+     "sum": 269.65,
+     "mean": 1.685,
+     "win": 0.519,
      "maxdd": 125.49
     }
    },
    "regimes": {
     "range": {
-     "n": 495,
-     "sum": 160.94,
-     "mean": 0.325,
-     "win": 0.463,
+     "n": 496,
+     "sum": 160.31,
+     "mean": 0.323,
+     "win": 0.462,
      "maxdd": 246.27
     },
     "bull": {
@@ -684,49 +797,49 @@
      "maxdd": 173.35
     },
     "bear": {
-     "n": 192,
-     "sum": 31.79,
-     "mean": 0.166,
-     "win": 0.427,
+     "n": 198,
+     "sum": 109.01,
+     "mean": 0.551,
+     "win": 0.444,
      "maxdd": 165.51
     }
    },
-   "p_vs_baselines": 0.0594,
+   "p_vs_baselines": 0.0099,
    "checks": {
     "n100": true,
     "net_x4": true,
     "regimes_2of3": true,
     "years_60pct": true,
     "beats_bh": true,
-    "p05": false,
+    "p05": true,
     "dd30": true
    },
-   "verdict": "NOT PROVEN"
+   "verdict": "PASS"
   },
   "bench-trend-1d": {
    "tf": "1d",
    "benchmark": true,
    "full_cost": {
-    "n": 854,
-    "sum": 1378.51,
-    "mean": 1.614,
-    "win": 0.413,
+    "n": 858,
+    "sum": 1471.55,
+    "mean": 1.715,
+    "win": 0.416,
     "maxdd": 375.59
    },
    "x4_cost": {
-    "n": 854,
-    "sum": 866.1,
-    "mean": 1.014,
-    "win": 0.399,
+    "n": 858,
+    "sum": 956.75,
+    "mean": 1.115,
+    "win": 0.402,
     "maxdd": 545.73
    },
    "equity_x1": {
-    "equity": 1.5,
+    "equity": 1.543,
     "maxdd_pct": 10.72,
     "size_frac": 0.03
    },
    "equity_x4": {
-    "equity": 1.287,
+    "equity": 1.322,
     "maxdd_pct": 15.24,
     "size_frac": 0.03
    },
@@ -774,10 +887,10 @@
      "maxdd": 142.11
     },
     "2026": {
-     "n": 107,
-     "sum": 220.48,
-     "mean": 2.061,
-     "win": 0.467,
+     "n": 111,
+     "sum": 313.52,
+     "mean": 2.825,
+     "win": 0.486,
      "maxdd": 59.46
     }
    },
@@ -797,14 +910,14 @@
      "maxdd": 207.75
     },
     "bear": {
-     "n": 114,
-     "sum": 70.33,
-     "mean": 0.617,
-     "win": 0.456,
+     "n": 118,
+     "sum": 163.37,
+     "mean": 1.385,
+     "win": 0.475,
      "maxdd": 205.79
     }
    },
-   "p_vs_baselines": 0.0297,
+   "p_vs_baselines": 0.0099,
    "checks": {
     "n100": true,
     "net_x4": true,
@@ -820,27 +933,27 @@
    "tf": "4h",
    "benchmark": true,
    "full_cost": {
-    "n": 4437,
-    "sum": -405.08,
-    "mean": -0.091,
-    "win": 0.366,
+    "n": 4460,
+    "sum": -338.85,
+    "mean": -0.076,
+    "win": 0.367,
     "maxdd": 751.33
    },
    "x4_cost": {
-    "n": 3957,
-    "sum": -2814.82,
-    "mean": -0.711,
-    "win": 0.317,
-    "maxdd": 2815.36
+    "n": 3979,
+    "sum": -2765.58,
+    "mean": -0.695,
+    "win": 0.319,
+    "maxdd": 2817.49
    },
    "equity_x1": {
-    "equity": 0.882,
+    "equity": 0.9,
     "maxdd_pct": 20.4,
     "size_frac": 0.03
    },
    "equity_x4": {
-    "equity": 0.428,
-    "maxdd_pct": 57.21,
+    "equity": 0.434,
+    "maxdd_pct": 57.24,
     "size_frac": 0.03
    },
    "years": {
@@ -887,10 +1000,10 @@
      "maxdd": 134.03
     },
     "2026": {
-     "n": 559,
-     "sum": 6.75,
-     "mean": 0.012,
-     "win": 0.361,
+     "n": 582,
+     "sum": 72.98,
+     "mean": 0.125,
+     "win": 0.373,
      "maxdd": 142.27
     }
    },
@@ -910,10 +1023,10 @@
      "maxdd": 297.39
     },
     "bear": {
-     "n": 653,
-     "sum": -109.76,
-     "mean": -0.168,
-     "win": 0.381,
+     "n": 676,
+     "sum": -43.52,
+     "mean": -0.064,
+     "win": 0.391,
      "maxdd": 175.9
     }
    },

@@ -61,22 +61,22 @@
    "status": "جمع بيانات"
   },
   "1d": {
-   "wins": 2,
+   "wins": 3,
    "losses": 2,
-   "trades": 4,
-   "net_pct": 19.842,
-   "last_closed": "2026-12-04T22:47:44Z",
+   "trades": 5,
+   "net_pct": 30.204,
+   "last_closed": "2026-12-07T03:01:45Z",
    "keys_at_last": [
-    "BTCUSDT|2026-12-03T00:09:45Z|2026-12-04T22:47:44Z"
+    "ETHUSDT|2026-12-03T00:09:45Z|2026-12-07T03:01:45Z"
    ],
    "tier": "main",
-   "win_rate": 0.5,
-   "progress": "4/100",
+   "win_rate": 0.6,
+   "progress": "5/100",
    "champion_gate": "weak",
    "status": "جمع بيانات"
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-07T01:22:10.448Z",
+ "generated": "2026-12-07T07:21:53.084Z",
  "ready_after": 100
 }

@@ -1,0 +1,27 @@
+{
+ "day": "2026-12-07",
+ "steps": {
+  "gate": {
+   "ok": true,
+   "out": "GATE OK plugins=1\n"
+  },
+  "tests": {
+   "ok": true,
+   "tail": "dy-superseded records are not matched twice\nok parseReview returns supersedes_ar\nok missing supersedes_ar = empty list\nok unparseable review = empty supersedes\nlesson-tests all ok\nLLM EXPERIMENT TESTS OK\nLLM COOLDOWN TESTS OK\nLLM CORRELATION TESTS OK\nLLM DESK GAP TESTS OK\nNN FNG CONTRARIAN TESTS OK\n"
+  },
+  "edge": {
+   "ok": false,
+   "out": "{\"plugin\":\"atr_breakout\",\"symbols\":6,\"holdout_trades\":41,\"plugin_mean\":-0.00656,\"plugin_t\":-1.23,\"best_builtin_by_train\":\"fng\",\"builtin_holdout_mean\":0,\"builtin_holdout_trades\":0,\"positive_symbols\":1,\"pass\":false}\n",
+   "waived_in_dry_run": false
+  }
+ },
+ "dry_run": false,
+ "proposal": {
+  "name": "atr_breakout",
+  "provider": "groq",
+  "rationale": "يستهدف هذا الإشارة الانفجار السعري عندما يتجاوز السعر مستوى المقاومة السابق بمقدار مضاعف متوسط المدى الحقيقي (ATR)، مما يدل على زخم قوي. كما يوفر إشارة بيع عند كسر الدعم بنفس الطريقة، معتمدًا على تقلبات السوق لتقليل الإشارات الكاذبة.",
+  "code": "export default { defaults: { atr_breakout_atr: 14, atr_breakout_mult: 1.5 }, bounds: { atr_breakout_atr: [5, 30], atr_breakout_mult: [0.5, 3] }, vote(p, x, ind) { const {c, h, l, v} = x; const atr = ind.atr(h, l, c, p.atr_breakout_atr); const curClose = ind.last(c); const prevHigh = ind.last(h.slice(0, -1)); const prevLow = ind.last(l.slice(0, -1)); const curAtr = ind.last(atr); if (curClose===null||prevHigh===null||prevLow===null||curAtr===null) return 0; const upper = prevHigh + curAtr * p.atr_breakout_mult; const lower = prevLow - curAtr * p.atr_breakout_mult; if (curClose > upper) return 1; if (curClose < lower) return -1; return 0; } }"
+ },
+ "status": "rejected",
+ "why": "failed: edge"
+}

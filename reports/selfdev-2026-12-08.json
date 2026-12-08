@@ -1,0 +1,18 @@
+{
+ "day": "2026-12-08",
+ "steps": {
+  "gate": {
+   "ok": false,
+   "out": "GATE FAIL\nvol_breakout: never votes (always 0)\n"
+  }
+ },
+ "dry_run": false,
+ "proposal": {
+  "name": "vol_breakout",
+  "provider": "groq",
+  "rationale": "الأداة تعتمد على اختراق مستوى التقلبات لتحديد إشارات الشراء أو البيع. تستخدم متوسط المدى الحقيقي لتحديد حدود الانفجار وتقلل من الإشارات الزائفة في الأسواق المتقلبة.",
+  "code": "export default {\n  defaults: { vol_breakout_period: 20, vol_breakout_mult: 2 },\n  bounds: { vol_breakout_period: [5, 60], vol_breakout_mult: [1, 4] },\n  vote(p, x, ind) {\n    const period = p.vol_breakout_period;\n    const mult = p.vol_breakout_mult;\n    const atrArr = ind.atr(x.h, x.l, x.c, period);\n    const atr = ind.last(atrArr);\n    const lastClose = ind.last(x.c);\n    if (atr === null || lastClose === null) return 0;\n    const upper = lastClose + mult * atr;\n    const lower = lastClose - mult * atr;\n    if (lastClose > upper) return 1;\n    if (lastClose < lower) return -1;\n    return 0;\n  }\n};\n"
+ },
+ "status": "rejected",
+ "why": "failed: gate"
+}

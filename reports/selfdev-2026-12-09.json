@@ -1,0 +1,18 @@
+{
+ "day": "2026-12-09",
+ "steps": {
+  "gate": {
+   "ok": false,
+   "out": ""
+  }
+ },
+ "dry_run": false,
+ "proposal": {
+  "name": "vol_breakout",
+  "provider": "groq",
+  "rationale": "أداة تعتمد على اختراق السعر لمستوى المقاومة بناءً على متوسط المدى الحقيقي (ATR) لتحديد فرص الشراء، وتحدد فرص البيع عندما ينكسر السعر تحت مستوى الدعم. تستخدم مضاعف ATR لتكييف حساسية الإشارة مع تقلبات السوق.",
+  "code": "export default {\\n  defaults: { vol_breakout_atr_mult: 2, vol_breakout_lookback: 20 },\\n  bounds: { vol_breakout_atr_mult: [1,5], vol_breakout_lookback: [5,60] },\\n  vote(p, x, ind) {\\n    const {c,h,l,v} = x;\\n    const mult = p.vol_breakout_atr_mult;\\n    const look = p.vol_breakout_lookback;\\n    const atr = ind.atr(h,l,c, look);\\n    if (atr === null) return 0;\\n    let recentHigh = -Infinity, recentLow = Infinity;\\n    for (let i = c.length - look; i < c.length; i++) {\\n      const hi = h[i];\\n      const lo = l[i];\\n      if (hi == null || lo == null) return 0;\\n      if (hi > recentHigh) recentHigh = hi;\\n      if (lo < recentLow) recentLow = lo;\\n    }\\n    const close = ind.last(c);\\n    if (close === null) return 0;\\n    if (close > recentHigh + atr * mult) return 1;\\n    if (close < recentLow - atr * mult) return -1;\\n    return 0;\\n  }\\n};"
+ },
+ "status": "rejected",
+ "why": "failed: gate"
+}

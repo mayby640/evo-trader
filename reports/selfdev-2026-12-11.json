@@ -1,0 +1,27 @@
+{
+ "day": "2026-12-11",
+ "steps": {
+  "gate": {
+   "ok": true,
+   "out": "GATE OK plugins=1\n"
+  },
+  "tests": {
+   "ok": true,
+   "tail": "dy-superseded records are not matched twice\nok parseReview returns supersedes_ar\nok missing supersedes_ar = empty list\nok unparseable review = empty supersedes\nlesson-tests all ok\nLLM EXPERIMENT TESTS OK\nLLM COOLDOWN TESTS OK\nLLM CORRELATION TESTS OK\nLLM DESK GAP TESTS OK\nNN FNG CONTRARIAN TESTS OK\n"
+  },
+  "edge": {
+   "ok": false,
+   "out": "{\"plugin\":\"atr_vol_breakout\",\"symbols\":6,\"holdout_trades\":33,\"plugin_mean\":-0.00854,\"plugin_t\":-1.37,\"best_builtin_by_train\":\"fng\",\"builtin_holdout_mean\":0,\"builtin_holdout_trades\":0,\"positive_symbols\":0,\"pass\":false}\n",
+   "waived_in_dry_run": false
+  }
+ },
+ "dry_run": false,
+ "proposal": {
+  "name": "atr_vol_breakout",
+  "provider": "groq",
+  "rationale": "يعتمد هذا الإشارة على اختراق السعر لمستوى المقاومة أو الدعم مع تأكيد حجم التداول، مستفيدًا من متوسط المدى الحقيقي (ATR) لتحديد نطاق التقلب. يساعد ذلك على التقاط تحركات الأسعار القوية في أسواق العملات المشفرة ذات التقلب العالي.",
+  "code": "export default {\n  defaults: {\n    atr_vol_breakout_period: 14,\n    atr_vol_breakout_mult: 1.5,\n    atr_vol_breakout_vol_factor: 1.2\n  },\n  bounds: {\n    atr_vol_breakout_period: [5, 60],\n    atr_vol_breakout_mult: [0.5, 3],\n    atr_vol_breakout_vol_factor: [1, 3]\n  },\n  vote(p, x, ind) {\n    const per = p.atr_vol_breakout_period;\n    const mult = p.atr_vol_breakout_mult;\n    const vf = p.atr_vol_breakout_vol_factor;\n    const len = x.c.length;\n    if (len < per + 2) return 0;\n    const curClose = x.c[len - 1];\n    const prevHigh = x.h[len - 2];\n    const prevLow = x.l[len - 2];\n    const curVol = x.v[len - 1];\n    const atrArr = ind.atr(x.h, x.l, x.c, per);\n    const curAtr = ind.last(atrArr);\n    if (curAtr === null) return 0;\n    const volSmaArr = ind.sma(x.v, per);\n    const avgVol = ind.last(volSmaArr);\n    if (avgVol === null) return 0;\n    const volOk = curVol > avgVol * vf;\n    if (curClose > prevHigh + mult * curAtr && volOk) return 1;\n    if (curClose < prevLow - mult * curAtr && volOk) return -1;\n    return 0;\n  }\n};"
+ },
+ "status": "rejected",
+ "why": "failed: edge"
+}

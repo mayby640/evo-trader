@@ -46,37 +46,37 @@
    "status": "جمع بيانات"
   },
   "4h": {
-   "wins": 6,
+   "wins": 7,
    "losses": 11,
-   "trades": 17,
-   "net_pct": 21.011,
-   "last_closed": "2026-12-09T14:54:45Z",
+   "trades": 18,
+   "net_pct": 21.957,
+   "last_closed": "2026-12-13T07:20:45Z",
    "keys_at_last": [
-    "AVAXUSDT|2026-12-08T16:08:45Z|2026-12-09T14:54:45Z"
+    "SOLUSDT|2026-12-08T16:08:45Z|2026-12-13T07:20:45Z"
    ],
    "tier": "main",
-   "win_rate": 0.353,
-   "progress": "17/100",
+   "win_rate": 0.389,
+   "progress": "18/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
   "1d": {
-   "wins": 3,
+   "wins": 4,
    "losses": 2,
-   "trades": 5,
-   "net_pct": 30.204,
-   "last_closed": "2026-12-07T03:01:45Z",
+   "trades": 6,
+   "net_pct": 47.483,
+   "last_closed": "2026-12-13T07:20:45Z",
    "keys_at_last": [
-    "ETHUSDT|2026-12-03T00:09:45Z|2026-12-07T03:01:45Z"
+    "SOLUSDT|2026-11-28T19:21:54Z|2026-12-13T07:20:45Z"
    ],
    "tier": "main",
-   "win_rate": 0.6,
-   "progress": "5/100",
+   "win_rate": 0.667,
+   "progress": "6/100",
    "champion_gate": "weak",
    "status": "جمع بيانات"
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-13T07:20:50.263Z",
+ "generated": "2026-12-13T13:23:51.524Z",
  "ready_after": 100
 }

@@ -1,0 +1,18 @@
+{
+ "day": "2026-12-13",
+ "steps": {
+  "gate": {
+   "ok": false,
+   "out": "GATE FAIL\nvol_breakout: never votes (always 0)\n"
+  }
+ },
+ "dry_run": false,
+ "proposal": {
+  "name": "vol_breakout",
+  "provider": "groq",
+  "rationale": "أداة كسر التقلب تستخدم متوسط المدى الحقيقي (ATR) لتحديد مستويات الاختراق في الأسعار. عندما يتجاوز السعر أعلى مستوى خلال فترة محددة مع إضافة ATR، تُعطي إشارة شراء، والعكس لإشارة بيع.",
+  "code": "export default {\n  defaults: { vol_breakout_period: 20 },\n  bounds: { vol_breakout_period: [5, 60] },\n  vote(p, x, ind) {\n    const period = p.vol_breakout_period;\n    const atr = ind.atr(x.h, x.l, x.c, period);\n    if (atr === null) return 0;\n    const recentHigh = Math.max(...x.h.slice(-period));\n    const recentLow = Math.min(...x.l.slice(-period));\n    const close = ind.last(x.c);\n    if (close === null) return 0;\n    if (close > recentHigh + atr) return 1;\n    if (close < recentLow - atr) return -1;\n    return 0;\n  }\n};"
+ },
+ "status": "rejected",
+ "why": "failed: gate"
+}

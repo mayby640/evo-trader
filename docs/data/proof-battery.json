@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-07T15:06:28.308Z",
+ "generated": "2026-12-14T20:43:29.799Z",
  "quick": false,
  "universe": [
   "BTCUSDT",
@@ -19,36 +19,36 @@
  ],
  "span": {
   "from": "2020-09-22",
-  "to": "2026-12-06",
-  "years": 6.2
+  "to": "2026-12-13",
+  "years": 6.22
  },
- "buyhold_equal_weight_pct": 746.27,
+ "buyhold_equal_weight_pct": 732.11,
  "criteria": "pass requires: n>=100; net>0 at x4 fees (gate tightened 4x too); positive net in >=2 of 3 regimes; positive net in >=60% of years; beats equal-weight buy-and-hold; p<0.05 vs worst of random/short/long; maxDD<=30%. Pre-registered 2026-12-02 before results.",
  "candidates": {
   "g-ec2cff": {
    "tf": "1d",
    "benchmark": false,
    "full_cost": {
-    "n": 661,
-    "sum": 1468.35,
-    "mean": 2.221,
+    "n": 663,
+    "sum": 1467.85,
+    "mean": 2.214,
     "win": 0.46,
     "maxdd": 416.12
    },
    "x4_cost": {
-    "n": 661,
-    "sum": 1071.75,
-    "mean": 1.621,
+    "n": 663,
+    "sum": 1070.05,
+    "mean": 1.614,
     "win": 0.442,
     "maxdd": 498.93
    },
    "equity_x1": {
-    "equity": 5.078,
+    "equity": 5.074,
     "maxdd_pct": 39.99,
     "size_frac": 0.12
    },
    "equity_x4": {
-    "equity": 3.158,
+    "equity": 3.151,
     "maxdd_pct": 45.68,
     "size_frac": 0.12
    },
@@ -96,10 +96,10 @@
      "maxdd": 107.41
     },
     "2026": {
-     "n": 82,
-     "sum": 308.98,
-     "mean": 3.768,
-     "win": 0.598,
+     "n": 84,
+     "sum": 308.48,
+     "mean": 3.672,
+     "win": 0.595,
      "maxdd": 47.36
     }
    },
@@ -119,14 +119,14 @@
      "maxdd": 251.68
     },
     "bear": {
-     "n": 99,
-     "sum": 87.48,
-     "mean": 0.884,
-     "win": 0.434,
+     "n": 101,
+     "sum": 86.98,
+     "mean": 0.861,
+     "win": 0.436,
      "maxdd": 228.92
     }
    },
-   "p_vs_baselines": 0.0099,
+   "p_vs_baselines": 0.0297,
    "checks": {
     "n100": true,
     "net_x4": true,
@@ -239,7 +239,7 @@
      "maxdd": 264.88
     }
    },
-   "p_vs_baselines": 0.0099,
+   "p_vs_baselines": 0.0396,
    "checks": {
     "n100": true,
     "net_x4": true,
@@ -255,26 +255,26 @@
    "tf": "1d",
    "benchmark": false,
    "full_cost": {
-    "n": 618,
-    "sum": 1438.33,
-    "mean": 2.327,
+    "n": 620,
+    "sum": 1437.23,
+    "mean": 2.318,
     "win": 0.447,
     "maxdd": 314.52
    },
    "x4_cost": {
-    "n": 618,
-    "sum": 1067.52,
-    "mean": 1.727,
+    "n": 620,
+    "sum": 1065.22,
+    "mean": 1.718,
     "win": 0.434,
     "maxdd": 417.9
    },
    "equity_x1": {
-    "equity": 4.926,
+    "equity": 4.919,
     "maxdd_pct": 31.87,
     "size_frac": 0.12
    },
    "equity_x4": {
-    "equity": 3.16,
+    "equity": 3.15,
     "maxdd_pct": 41.18,
     "size_frac": 0.12
    },
@@ -322,10 +322,10 @@
      "maxdd": 136.59
     },
     "2026": {
-     "n": 76,
-     "sum": 335.08,
-     "mean": 4.409,
-     "win": 0.592,
+     "n": 78,
+     "sum": 333.98,
+     "mean": 4.282,
+     "win": 0.59,
      "maxdd": 59.17
     }
    },
@@ -345,14 +345,14 @@
      "maxdd": 256.85
     },
     "bear": {
-     "n": 90,
-     "sum": 202.92,
-     "mean": 2.255,
+     "n": 92,
+     "sum": 201.82,
+     "mean": 2.194,
      "win": 0.5,
      "maxdd": 160.81
     }
    },
-   "p_vs_baselines": 0.0099,
+   "p_vs_baselines": 0.0297,
    "checks": {
     "n100": true,
     "net_x4": true,
@@ -578,7 +578,7 @@
      "maxdd": 215.67
     }
    },
-   "p_vs_baselines": 0.0099,
+   "p_vs_baselines": 0.0297,
    "checks": {
     "n100": true,
     "net_x4": true,
@@ -804,7 +804,7 @@
      "maxdd": 165.51
     }
    },
-   "p_vs_baselines": 0.0099,
+   "p_vs_baselines": 0.0198,
    "checks": {
     "n100": true,
     "net_x4": true,
@@ -820,26 +820,26 @@
    "tf": "1d",
    "benchmark": true,
    "full_cost": {
-    "n": 858,
-    "sum": 1471.55,
-    "mean": 1.715,
+    "n": 859,
+    "sum": 1464.88,
+    "mean": 1.705,
     "win": 0.416,
     "maxdd": 375.59
    },
    "x4_cost": {
-    "n": 858,
-    "sum": 956.75,
-    "mean": 1.115,
+    "n": 859,
+    "sum": 949.48,
+    "mean": 1.105,
     "win": 0.402,
     "maxdd": 545.73
    },
    "equity_x1": {
-    "equity": 1.543,
+    "equity": 1.539,
     "maxdd_pct": 10.72,
     "size_frac": 0.03
    },
    "equity_x4": {
-    "equity": 1.322,
+    "equity": 1.319,
     "maxdd_pct": 15.24,
     "size_frac": 0.03
    },
@@ -887,10 +887,10 @@
      "maxdd": 142.11
     },
     "2026": {
-     "n": 111,
-     "sum": 313.52,
-     "mean": 2.825,
-     "win": 0.486,
+     "n": 112,
+     "sum": 306.85,
+     "mean": 2.74,
+     "win": 0.482,
      "maxdd": 59.46
     }
    },
@@ -910,14 +910,14 @@
      "maxdd": 207.75
     },
     "bear": {
-     "n": 118,
-     "sum": 163.37,
-     "mean": 1.385,
-     "win": 0.475,
+     "n": 119,
+     "sum": 156.7,
+     "mean": 1.317,
+     "win": 0.471,
      "maxdd": 205.79
     }
    },
-   "p_vs_baselines": 0.0099,
+   "p_vs_baselines": 0.0297,
    "checks": {
     "n100": true,
     "net_x4": true,
@@ -933,26 +933,26 @@
    "tf": "4h",
    "benchmark": true,
    "full_cost": {
-    "n": 4460,
-    "sum": -338.85,
-    "mean": -0.076,
+    "n": 4463,
+    "sum": -344.7,
+    "mean": -0.077,
     "win": 0.367,
     "maxdd": 751.33
    },
    "x4_cost": {
-    "n": 3979,
-    "sum": -2765.58,
-    "mean": -0.695,
-    "win": 0.319,
+    "n": 3982,
+    "sum": -2773.23,
+    "mean": -0.696,
+    "win": 0.318,
     "maxdd": 2817.49
    },
    "equity_x1": {
-    "equity": 0.9,
+    "equity": 0.898,
     "maxdd_pct": 20.4,
     "size_frac": 0.03
    },
    "equity_x4": {
-    "equity": 0.434,
+    "equity": 0.433,
     "maxdd_pct": 57.24,
     "size_frac": 0.03
    },
@@ -1000,10 +1000,10 @@
      "maxdd": 134.03
     },
     "2026": {
-     "n": 582,
-     "sum": 72.98,
-     "mean": 0.125,
-     "win": 0.373,
+     "n": 585,
+     "sum": 67.13,
+     "mean": 0.115,
+     "win": 0.371,
      "maxdd": 142.27
     }
    },
@@ -1023,10 +1023,10 @@
      "maxdd": 297.39
     },
     "bear": {
-     "n": 676,
-     "sum": -43.52,
-     "mean": -0.064,
-     "win": 0.391,
+     "n": 679,
+     "sum": -49.37,
+     "mean": -0.073,
+     "win": 0.389,
      "maxdd": 175.9
     }
    },

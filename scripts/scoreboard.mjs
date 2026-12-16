@@ -8,7 +8,9 @@ const rd = f => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch {
 const st0 = await (await fetch(`${W}/state?market=crypto`)).json(); const S = st0.state || st0;
 if (!S.accounts) { console.log("no accounts in /state: nothing written"); process.exit(0); }
 const closedByTf = {}; for (const [tf, a] of Object.entries(S.accounts)) closedByTf[tf] = (a && a.closed) || [];
-const board = updateBoard(rd(out), closedByTf, rd(path.join(root, "docs/data/backtest-gate.json")), S.follows || {}); board.generated = new Date().toISOString(); board.ready_after = READY_TRADES;
+const gate = rd(path.join(root, "docs/data/backtest-gate.json"));
+const cryptoGate = gate?.by_market ? gate.by_market.crypto : (gate?.market === "crypto" ? gate : null);
+const board = updateBoard(rd(out), closedByTf, cryptoGate, S.follows || {}); board.generated = new Date().toISOString(); board.ready_after = READY_TRADES;
 fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, JSON.stringify(board, null, 1));
 const row = tf => { const x = board.tfs[tf]; return `| ${tf} | ${x.trades} | ${x.wins} | ${x.losses} | ${x.win_rate === null ? "-" : Math.round(x.win_rate * 100) + "%"} | ${x.net_pct} | ${x.progress} | ${x.champion_gate} | ${x.status} |`; };
 const head = ["| الإطار | صفقات | رابحة | خاسرة | نجاح | صافي % | التقدم | بوابة البطل | الحالة |", "|---|---|---|---|---|---|---|---|---|"];

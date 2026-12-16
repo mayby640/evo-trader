@@ -1,5 +1,5 @@
 import {Bot,rankCands,tagLegacy,ownTrades,holdH,holdCandles,ctrlOk,beatsRandom,MAX_REPLACE_PER_TF,NEWS_BLOCK_MS} from "./worker.mjs"; import assert from "assert";
-const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v)); store.set("btgate",{at:Date.now(),gate:{genomes:{}}}); // offline: no live backtest-gate verdicts in tests
+const store=new Map(); const clone=v=>JSON.parse(JSON.stringify(v)); store.set("btgate",{at:Date.now(),gate:{market:"crypto",genomes:{}}}); // offline: no live backtest-gate verdicts in tests
 const s={storage:{get:async k=>Array.isArray(k)?new Map(k.filter(x=>store.has(x)).map(x=>[x,clone(store.get(x))])):(store.has(k)?clone(store.get(k)):undefined),put:async(k,v)=>{ if(v===undefined&&typeof k==="object"){for(const [a,b] of Object.entries(k))store.set(a,clone(b));} else store.set(k,clone(v)); }}};
 const b=new Bot(s,{}); let r=await b.tick("crypto"); console.log("t0",JSON.stringify(r).slice(0,200));
 let st=store.get("st:crypto"); console.log("gpop",st.gpop.length,"follows",JSON.stringify(st.follows),"errs",r.genome_err,r.evo_err);
@@ -15,7 +15,7 @@ const champ0=st.follows["1h"]; r=await b.tick("crypto"); console.log("evo tick (
 st=store.get("st:crypto"); assert.equal(st.follows["1h"],champ0,"owner rule 2026-12-05: no backtest pass and no random baseline = no promotion");
 assert((st.meta.rejects||[]).some(x=>x.tf==="1h"&&x.id===star),"the blocked challenger is recorded with a reason: "+JSON.stringify((st.meta.rejects||[]).slice(-2)));
 // now hand it exactly what the rule requires: an explicit pass verdict and a random baseline of >=30 trades
-store.set("btgate",{at:Date.now(),gate:{genomes:{[star]:{verdict:"pass",holdout_n:120}}}}); store.set("rbsum:crypto",{ts:new Date().toISOString(),tfs:{"1h":{random_trades:40,random_mean_pct:-1}}}); b.randBaseline=async()=>{}; // keep the seeded baseline: the live baseline writer would overwrite it inside the tick
+store.set("btgate",{at:Date.now(),gate:{market:"crypto",genomes:{[star]:{verdict:"pass",holdout_n:120}}}}); store.set("rbsum:crypto",{ts:new Date().toISOString(),tfs:{"1h":{random_trades:40,random_mean_pct:-1}}}); b.randBaseline=async()=>{}; // keep the seeded baseline: the live baseline writer would overwrite it inside the tick
 st=store.get("st:crypto"); st.meta.evo_at=0; store.set("st:crypto",st);
 r=await b.tick("crypto"); st=store.get("st:crypto"); console.log("follows 1h",champ0,"->",st.follows["1h"],"expected",star);
 assert.equal(st.follows["1h"],star);
@@ -44,7 +44,7 @@ assert.deepEqual(rankCands([{sym:"A",score:0.5},{sym:"B",score:-2},{sym:"C",scor
   assert.equal(tagLegacy(st2),2); const c=st2.accounts["1h"].closed; assert.equal(c[0].genome,"g-old"); assert.equal(c[1].genome,"g-mid"); assert.equal(c[2].genome,"g-tagged");
   const own=ownTrades(st2,{}, "1h","g-now",true); assert.equal(own.length,0,"champion fitness only from its own trades (not predecessors')"); }
 const bb=b; { const st3=store.get("st:crypto"); const sh3=bb.sh.crypto; const tf="4h"; const champ=st3.follows[tf]; const cand=st3.gpop.filter(g=>g.tf===tf&&g.id!==champ).map(g=>g.id);
-  store.set("btgate",{at:Date.now(),gate:{genomes:{[cand[0]]:{verdict:"pass",holdout_n:200}}}}); store.set("rbsum:crypto",{ts:new Date().toISOString(),tfs:{"4h":{random_trades:40,random_mean_pct:-1}}}); // owner rule 2026-12-05: promotion needs an explicit pass verdict and a >=30-trade random baseline
+  store.set("btgate",{at:Date.now(),gate:{market:"crypto",genomes:{[cand[0]]:{verdict:"pass",holdout_n:200}}}}); store.set("rbsum:crypto",{ts:new Date().toISOString(),tfs:{"4h":{random_trades:40,random_mean_pct:-1}}}); // owner rule 2026-12-05: promotion needs an explicit pass verdict and a >=30-trade random baseline
   const mkT=(n,p,lastNeg)=>Array.from({length:n},(_,i)=>({pnl:p,pnl_pct:(lastNeg&&i>=n-10)?-0.1:p,opened:"y"+i,closed:"2026-11-28T10:"+String(i).padStart(2,"0")+":00Z",symbol:"BTCUSDT"}));
   const run=async(n,lastNeg)=>{ const st4=store.get("st:crypto"); st4.follows[tf]=champ; st4.accounts[tf].closed=[]; for(const id of cand) if(sh3[id]){ sh3[id].acct.closed=mkT(1,-1,false); sh3[id].dirty=true; } sh3[cand[0]].acct.closed=mkT(n,2,lastNeg); sh3[cand[0]].dirty=true; st4.meta.evo_at=0; store.set("st:crypto",st4); await bb.tick("crypto"); return store.get("st:crypto").follows[tf]; };
   assert.equal(await run(29,false),champ,"29 trades: no promotion"); assert.equal(await run(30,true),champ,"30 trades but recent degradation: no promotion"); assert.equal(await run(30,false),cand[0],"30 clean trades: promoted"); }
@@ -72,7 +72,7 @@ console.log("HOLD+QUEUE OK");
 
 // --- fallback champion: idle tf gets the best-qualified genome; losers keep it idle; grace protects fresh champions
 { const stf=()=>store.get("st:crypto"); const shf=b.sh.crypto;
-  { const all={}; for(const g of store.get("st:crypto").gpop) all[g.id]={verdict:"pass",holdout_n:100}; store.set("btgate",{at:Date.now(),gate:{genomes:all}}); } // fallback is a trader role too: it needs a pass verdict under the 2026-12-05 rule
+  { const all={}; for(const g of store.get("st:crypto").gpop) all[g.id]={verdict:"pass",holdout_n:100}; store.set("btgate",{at:Date.now(),gate:{market:"crypto",genomes:all}}); } // fallback is a trader role too: it needs a pass verdict under the 2026-12-05 rule
   const mkW=(n,p)=>Array.from({length:n},(_,i)=>({pnl:p,pnl_pct:p,opened:"z"+i,closed:"2026-11-29T10:"+String(i).padStart(2,"0")+":00Z",symbol:"BTCUSDT"}));
   const force=async()=>{ const x=stf(); x.meta.fb_scan=0; store.set("st:crypto",x); await b.tick("crypto"); return stf(); };
   // 1) idle tf + one qualified genome -> fallback engages, marked as fallback not promotion

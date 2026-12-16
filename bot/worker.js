@@ -964,21 +964,22 @@ export class Bot {
   }
   // random-entry baseline (paper): same costs, same stop/target/hold as the champion of each timeframe, but the side is a coin flip and entry is random.
   // If the champion does not beat this by a clear margin, the edge is luck. Deterministic hash instead of Math.random so it is reproducible.
-  async randBaseline(st, sh, market, qs, now, nowIso, cache, kfn, syms, open, fx, out) {
+  async randBaseline(st, sh, market, qs, now, nowIso, cache, kfn, syms, open, fx, out, canFetch = () => true) {
     const rb = (await this.s.storage.get("rb:" + market)) || { accts: {}, lc: {} }; let dirty = false, fetched = 0;
     const hsh = (str) => { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967296; };
     const tfs = Object.keys(st.follows || {}).filter(tf => tf !== "5m" && st.accounts[tf]);
+    if (market === "crypto" && st.follows?.["5m"] && st.accounts["5m"]) tfs.push("5m"); // keep the existing baselines first in the fetch budget
     const fk = { accounts: {}, dirty: false };
     for (const tf of tfs) { rb.accts[tf] = rb.accts[tf] || { balance: 1000, positions: [], closed: [] }; fk.accounts[tf] = rb.accts[tf]; }
     if (open) { const cl = watch(fk, qs, now, nowIso); if (cl.length || fk.dirty) dirty = true; }
     for (const tf of tfs) {
-      const w = sh[st.follows[tf]]; const g = w && w.g; if (!g || !open) continue; const cur = Math.floor(now / TF_MS[tf]) * TF_MS[tf]; const a = rb.accts[tf]; rb.lc[tf] = rb.lc[tf] || {};
+      const w = sh[st.follows[tf]]; const g = (w && w.g) || (tf === "5m" ? st.genomes?.[tf] : null); if (!g || !open) continue; const cur = Math.floor(now / TF_MS[tf]) * TF_MS[tf]; const a = rb.accts[tf]; rb.lc[tf] = rb.lc[tf] || {};
       for (const sym of syms) {
         if (rb.lc[tf][sym] === undefined) { rb.lc[tf][sym] = cur; dirty = true; continue; }
         if (rb.lc[tf][sym] === cur) continue; rb.lc[tf][sym] = cur; dirty = true;
         if (hsh("e" + market + sym + tf + cur) > 0.06) continue; // ~6% of candles
         if (a.positions.some(p => p.symbol === sym) || a.positions.length >= MAX_POSITIONS) continue;
-        const q = qs[sym]; if (!q || q.stale) continue; const key = sym + tf; let kl = cache[key]; if (!kl) { if (fetched >= 4) continue; fetched++; try { kl = await kfn(sym, tf); } catch (e) { continue; } }
+        const q = qs[sym]; if (!q || q.stale) continue; const key = sym + tf; let kl = cache[key]; if (!kl) { if (fetched >= 4 || (tf === "5m" && !canFetch(1))) continue; fetched++; try { kl = await kfn(sym, tf); } catch (e) { continue; } }
         if (!kl || kl.length < 30) continue; const atr = curAtr(kl); const side = hsh("s" + market + sym + tf + cur) < 0.5 ? 1 : -1; if (g.target_atr * atr / q.mid < costMult(tf, (st.meta.tune || {}).cmult) * roundTripCost(market, sym, side, q)) continue; const qty = rnd(a.balance * g.size_pct, 2); if (qty < 5) continue;
         const fill = entryFillM(market, sym, side, q);
         a.positions.push({ id: "rb-" + sym + "-" + nowIso.replace(/:/g, "").slice(0, 15), genome: "random", symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold: holdCandles(holdH(g), tf), tools: [], fee: fx ? 0 : FEE, market }); dirty = true; out.rb_new = (out.rb_new || 0) + 1;
@@ -1257,7 +1258,7 @@ export class Bot {
             a.positions.push({ id: posId(g, sym, nowIso), symbol: sym, side, entry: rnd(fill, 8), entry_mid: rnd(q.mid, 8), qty_usd: qty, stop: rnd(fill - side * g.stop_atr * atr, 8), target: rnd(fill + side * g.target_atr * atr, 8), trail: !!g.trail, best: fill, opened: nowIso, hold_candles: 0, max_hold_h: holdH(g), max_hold: holdCandles(holdH(g), s.tf), tools: agreeing, fee: fx ? 0 : FEE, market }); out.sh_new++; s.dirty = true;
           } }
         for (const s of Object.values(sh)) if (s.acct.closed.length > 120) s.acct.closed = s.acct.closed.slice(-120);
-        tmk("shadow_loop"); try { await this.postExit(st, sh, market, qs, now, nowIso); } catch (e) { out.px_err = String(e).slice(0, 100); } try { await this.randBaseline(st, sh, market, qs, now, nowIso, cache, kfn, syms, open, fx, out); } catch (e) { out.rb_err = String(e).slice(0, 120); }
+        tmk("shadow_loop"); try { await this.postExit(st, sh, market, qs, now, nowIso); } catch (e) { out.px_err = String(e).slice(0, 100); } try { await this.randBaseline(st, sh, market, qs, now, nowIso, cache, kfn, syms, open, fx, out, canFetch); } catch (e) { out.rb_err = String(e).slice(0, 120); }
         try { await this.blockLog(market, st, qs, now, nowIso, blkNew); this.updateAttrib(st); this.tuneWeights(st, now, nowIso); } catch (e) { out.filt_err = String(e).slice(0, 120); }
         tmk("blk_attrib"); if (st.gpop) { try { await this.evolveStep(st, sh, market, now, nowIso, out); } catch (e) { out.evo_err = String(e).slice(0, 160); } }
         tmk("evolve"); try { await this.xplStep(st, sh, market, qs, now, nowIso, cache, kfn, canFetch, syms, evs, open, fx, out); } catch (e) { out.xpl_err = String(e).slice(0, 140); } tmk("explorer"); try { await this.studyStep(st, market, now, nowIso, fx, out); } catch (e) { out.study_err2 = String(e).slice(0, 120); } tmk("study");

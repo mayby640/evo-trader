@@ -23,3 +23,28 @@ assert.deepEqual(accounts,{'5m':{closed:[]},'1h':{closed:[]}},'champion accounts
 await bot.randBaseline(st,{},'forex',quotes,t0,new Date(t0).toISOString(),{},kfn,symbols,true,true,{});
 assert.ok(!mem.get('rbsum:forex').tfs['5m']);
 console.log('5m random paper baseline tests OK');
+
+// Trial retirement stops new shadow entries without disposing of any positions or history.
+{
+  const remaining=['nnf-5m-0','nnf-1h-0','nnf-4h-0','nnf-1d-0'];
+  const other={id:'other-genome',tf:'1h'};
+  const champion={id:'champion',tf:'1h'};
+  const old=remaining.map(id=>({id,tf:id.split('-')[1]}));
+  const account={balance:1000,positions:[{id:'existing-position'}],closed:[{pnl:-1}]};
+  const oldShadow=Object.fromEntries([...old,{id:'nnf-15m-0',tf:'15m'}].map(g=>[g.id,{id:g.id,tf:g.tf,g,acct:structuredClone(account),retired:g.id==='nnf-15m-0'}]));
+  const state={follows:{'1h':'champion'},accounts:Object.fromEntries(['5m','1h','4h','1d'].map(tf=>[tf,structuredClone(account)])),meta:{nn_seeded:true},gpop:[champion,other,...old],pop:[other,...old]};
+  const book=structuredClone(state.accounts);
+  await bot.genomes(state,'crypto',t0);
+  bot.syncSh(oldShadow,state,'crypto');
+  assert.deepEqual(state.gpop.map(g=>g.id),['champion','other-genome']);
+  assert.deepEqual(state.pop.map(g=>g.id),['other-genome']);
+  assert.deepEqual(state.accounts,book);
+  for(const id of [...remaining,'nnf-15m-0']) {
+    assert.equal(oldShadow[id].retired,true);
+    assert.deepEqual(oldShadow[id].acct,account);
+  }
+  assert.deepEqual(state.change_log[0].retired,remaining);
+  await bot.genomes(state,'crypto',t0+60000);
+  assert.equal(state.change_log.length,1,'no re-seed or repeated retirement');
+}
+console.log('nnf retirement continuity tests OK');

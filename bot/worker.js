@@ -472,6 +472,19 @@ function llmPreScreen(it, log, now) { // deterministic pre-screen: no call is sp
   return { skip: false }; }
 function parseLlmDesk(text, syms) { try { const m = String(text || "").match(/\{[\s\S]*\}/); const j = JSON.parse(m ? m[0] : String(text || "")); const out = []; for (const d of (j.decisions || [])) { const sym = String(d.symbol || "").toUpperCase(); if (!syms.includes(sym)) continue; const side = String(d.side || "").toLowerCase(); if (side !== "long" && side !== "short") continue; if (out.some(x => x.sym === sym)) continue; out.push({ sym, side, conf: Math.max(0, Math.min(1, +d.confidence || 0)), reason: String(d.reason_ar || "").slice(0, 180) }); } return out.slice(0, 2); } catch (e) { return []; } }
 
+// Frozen nnf trial failed on 2026-12-10. Retire the original crypto seeds, never re-seed them.
+const RETIRED_NNF = new Set(["nnf-5m-0", "nnf-15m-0", "nnf-1h-0", "nnf-4h-0", "nnf-1d-0"]);
+function retireNnfSeeds(st, market, now) {
+  if (market !== "crypto") return;
+  const champions = new Set(Object.values(st.follows || {}));
+  const ids = st.gpop.filter(g => RETIRED_NNF.has(g.id) && !champions.has(g.id)).map(g => g.id);
+  if (!ids.length) return;
+  const dead = new Set(ids);
+  st.gpop = st.gpop.filter(g => !dead.has(g.id));
+  st.pop = (st.pop || []).filter(g => !dead.has(g.id));
+  st.change_log = (st.change_log || []).concat([{ ts: iso(now), type: "nnf-retire", retired: ids, note: "Frozen shadow trial failed; existing positions keep normal exits" }]).slice(-100);
+  st.dirty = true;
+}
 export class Bot {
   constructor(state, env) { this.s = state; this.env = env; this.busy = {}; }
   async load(market) {
@@ -491,18 +504,15 @@ export class Bot {
       const cid = new Set(Object.values(st.follows)); const pop = g.population.filter(x => st.accounts[x.tf]); st.pop = pop.filter(x => !cid.has(x.id)); st.genomes = {}; for (const [tf, id] of Object.entries(st.follows)) st.genomes[tf] = byId[id];
       const vs = this.variants(st, market).map(v => Object.assign({}, v, { source: "variant" })); st.gpop = pop.concat(vs.filter(v => !byId[v.id]));
       st.change_log = st.change_log || []; st.change_log.push({ ts: iso(now), type: "own-population", note: "v4 now owns its population (" + st.gpop.length + " genomes) and evolves independently" });
-      st.meta.evo_at = now; st.meta.genomes_at = now; st.dirty = true; return;
+      st.meta.evo_at = now; st.meta.genomes_at = now; st.dirty = true; retireNnfSeeds(st, market, now); return;
     }
+    retireNnfSeeds(st, market, now);
     const byId = {}; for (const x of st.gpop) byId[x.id] = x; st.genomes = {};
     for (const x of st.gpop) if (x && x.nn && x.nn.tv !== 4) { x.nn.thr = 1.6; x.nn.tv = 4; delete x.nn.ref; st.dirty = true; } // migrate the first seed off the unreachable absolute 0.55 gate to the relative one
     for (const [tf, id] of Object.entries(st.follows || {})) if (byId[id]) st.genomes[tf] = byId[id];
     if (!st.meta.nn_seeded) { st.meta.nn_seeded = iso(now); const r2 = mkRng("nn-seed:" + market);
       for (const tf of Object.keys(st.accounts)) for (let k = 0; k < 2; k++) { const g = nnMake(r2, tf, "nn-" + tf + "-" + k, market); g.born = now; st.gpop.push(g); }
       st.change_log = st.change_log || []; st.change_log.push({ ts: iso(now), type: "nn-seed", note: "شبكات عصبية (MLP) تغلف المنظومة: جينومان لكل فريم دخلوا التدريب (ظل فقط) — نفس قواعد الترقية: 30 صفقة أمامية + البوابات" });
-      st.dirty = true; }
-    if (market === "crypto" && !st.meta.nnf_seeded) { st.meta.nnf_seeded = iso(now); const r3 = mkRng("nnf-seed:" + market);
-      for (const tf of Object.keys(st.accounts)) { const g = nnMake(r3, tf, "nnf-" + tf + "-0", market, { fngContrarian: true }); g.born = now; st.gpop.push(g); }
-      st.change_log = st.change_log || []; st.change_log.push({ ts: iso(now), type: "nnf-seed", note: "جينوم شبكة عصبية لكل فريم (كريبتو) بيقرا الخوف الشديد (مؤشر <= 10) كشراء عكسي بدل البيع — تدريب ظل فقط، ونفس قواعد الترقية: 30 صفقة أمامية + البوابات" });
       st.dirty = true; }
     const cid = new Set(Object.values(st.follows || {})); st.pop = st.gpop.filter(x => st.accounts[x.tf] && !cid.has(x.id));
   }
@@ -1175,7 +1185,7 @@ export class Bot {
             st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: "prune " + market + ": retired " + dead.length + " " + JSON.stringify(by) + ", kept " + kept }]).slice(-100); st.dirty = true; out.pruned = by; continue; }
           if (c.action === "restore") { const shp = await this.loadSh(market); let doc = null; try { doc = await this.s.storage.get("restoredoc"); if (!doc || now - doc.at > 3600000) { const rr = await fetch(RESTORE_URL, { headers: { "user-agent": "evo-cfbot" } }); if (rr.ok) { doc = { at: now, json: await rr.json() }; await this.s.storage.put("restoredoc", doc); } } } catch (e) {} const ent = doc && doc.json && doc.json[market]; if (!ent) { out.restore_skipped = "no entry for " + market; continue; }
             const champIds = new Set(Object.values(st.follows || {})); let restored = 0, reRetired = 0;
-            for (const id of ent.restore_ids || []) { const s2 = shp[id]; if (!s2 || !s2.g || champIds.has(id)) continue; if (!(st.gpop || []).some(g => g.id === id)) { st.gpop.push(s2.g); st.pop = (st.pop || []).concat([s2.g]); } s2.retired = false; s2.dirty = true; const rs = s2.g.restored_at || nowIso; for (const g2 of [s2.g, (st.gpop || []).find(g => g.id === id), (st.pop || []).find(g => g.id === id)]) if (g2 && !g2.restored_at) { g2.restored_at = rs; g2.holdout_contaminated = true; } /* after a state reload the shadow, gpop and pop copies are three different objects: stamp every copy */ if (!s2.acct_rst) { s2.acct = { balance: 1000, positions: [], closed: [] }; s2.acct_rst = rs; } /* the holdout selected this genome: it is no longer independent evidence, so its live paper record restarts at the restore date and promotion/culling read only fresh forward trades */ restored++; }
+            for (const id of ent.restore_ids || []) { const s2 = shp[id]; if (!s2 || !s2.g || champIds.has(id) || (market === "crypto" && RETIRED_NNF.has(id))) continue; if (!(st.gpop || []).some(g => g.id === id)) { st.gpop.push(s2.g); st.pop = (st.pop || []).concat([s2.g]); } s2.retired = false; s2.dirty = true; const rs = s2.g.restored_at || nowIso; for (const g2 of [s2.g, (st.gpop || []).find(g => g.id === id), (st.pop || []).find(g => g.id === id)]) if (g2 && !g2.restored_at) { g2.restored_at = rs; g2.holdout_contaminated = true; } /* after a state reload the shadow, gpop and pop copies are three different objects: stamp every copy */ if (!s2.acct_rst) { s2.acct = { balance: 1000, positions: [], closed: [] }; s2.acct_rst = rs; } /* the holdout selected this genome: it is no longer independent evidence, so its live paper record restarts at the restore date and promotion/culling read only fresh forward trades */ restored++; }
             for (const id of ent.retire_ids || []) { if (champIds.has(id)) continue; st.gpop = (st.gpop || []).filter(g => g.id !== id); st.pop = (st.pop || []).filter(g => g.id !== id); const s2 = shp[id]; if (s2) { s2.retired = true; s2.dirty = true; reRetired++; } }
             st.meta.restore = { at: nowIso, restored, reRetired }; st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: "restore " + market + ": restored " + restored + ", re-retired " + reRetired }]).slice(-100); st.dirty = true; out.restored = restored; out.re_retired = reRetired; continue; }
           if (c.action === "unblock") { const nw = st.news = st.news || { blocks: {} }; nw.blocks = nw.blocks || {}; const ks = c.symbol === "ALL" ? Object.keys(nw.blocks) : [c.symbol]; const done = []; for (const k of ks) if (nw.blocks[k]) { delete nw.blocks[k]; done.push(k); } st.change_log = (st.change_log || []).concat([{ ts: nowIso, type: "control", note: "unblock " + market + " " + (done.join(",") || "none") }]).slice(-100); st.dirty = true; out.unblocked = done; continue; } // owner unblocks news/LLM blocks; the assessor re-blocks within 10 min if the danger is real

@@ -134,3 +134,28 @@ console.log("LLM DESK GAP TESTS OK");
   assert.ok(!g3.tools.fng, "forex has no F&G input, so the flag adds nothing");
 }
 console.log("NN FNG CONTRARIAN TESTS OK");
+
+// Runtime hourly rollover does not clear the independently stored breaker.
+{
+  const realNow = Date.now;
+  const t = Date.parse('2026-12-16T10:00:00Z');
+  try {
+    Date.now = () => t;
+    const hour = '2026-12-16T10';
+    for (const [market, streak] of [['forex', 2], ['crypto', 3]]) {
+      const data = {f: {hour:'2026-12-16T09', hourN:9, day:'2026-12-16', dayN:9, failStreak:streak, degraded: streak === 3 ? '2026-12-04T06' : null}, yes:{positions:[],closed:[]}, no:{positions:[],closed:[]}, desk:{hour,positions:[],closed:[]}};
+      const bot = new Bot({storage:{get: async () => []}}, {});
+      bot.llmLoad = async () => data;
+      bot.llmSave = async () => {};
+      await bot.llmStep(market);
+      assert.equal(data.f.hour, hour);
+      assert.equal(data.f.hourN, 0);
+      assert.equal(data.f.dayN, 9);
+      assert.equal(data.f.failStreak, streak);
+      if (streak === 3) assert.equal(data.f.degraded, '2026-12-04T06');
+      data.f.hourN = 1;
+      await bot.llmStep(market);
+      assert.equal(data.f.hourN, 1, 'same UTC hour keeps its usage');
+    }
+  } finally { Date.now = realNow; }
+}

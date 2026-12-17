@@ -46,17 +46,17 @@
    "status": "جمع بيانات"
   },
   "4h": {
-   "wins": 7,
+   "wins": 9,
    "losses": 11,
-   "trades": 18,
-   "net_pct": 21.957,
-   "last_closed": "2026-12-13T07:20:45Z",
+   "trades": 20,
+   "net_pct": 26.674,
+   "last_closed": "2026-12-17T06:03:45Z",
    "keys_at_last": [
-    "SOLUSDT|2026-12-08T16:08:45Z|2026-12-13T07:20:45Z"
+    "ADAUSDT|2026-12-10T16:07:45Z|2026-12-17T06:03:45Z"
    ],
    "tier": "main",
-   "win_rate": 0.389,
-   "progress": "18/100",
+   "win_rate": 0.45,
+   "progress": "20/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
@@ -77,6 +77,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-17T01:27:15.786Z",
+ "generated": "2026-12-17T06:47:25.681Z",
  "ready_after": 100
 }

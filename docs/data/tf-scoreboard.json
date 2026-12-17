@@ -61,22 +61,22 @@
    "status": "جمع بيانات"
   },
   "1d": {
-   "wins": 4,
+   "wins": 5,
    "losses": 2,
-   "trades": 6,
-   "net_pct": 47.483,
-   "last_closed": "2026-12-13T07:20:45Z",
+   "trades": 7,
+   "net_pct": 57.363,
+   "last_closed": "2026-12-17T17:08:44Z",
    "keys_at_last": [
-    "SOLUSDT|2026-11-28T19:21:54Z|2026-12-13T07:20:45Z"
+    "FILUSDT|2026-12-01T07:51:45Z|2026-12-17T17:08:44Z"
    ],
    "tier": "main",
-   "win_rate": 0.667,
-   "progress": "6/100",
+   "win_rate": 0.714,
+   "progress": "7/100",
    "champion_gate": "weak",
    "status": "جمع بيانات"
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-17T14:00:31.794Z",
+ "generated": "2026-12-17T22:44:33.775Z",
  "ready_after": 100
 }

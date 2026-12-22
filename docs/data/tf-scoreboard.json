@@ -46,17 +46,17 @@
    "status": "جمع بيانات"
   },
   "4h": {
-   "wins": 10,
+   "wins": 11,
    "losses": 11,
-   "trades": 21,
-   "net_pct": 29.94,
-   "last_closed": "2026-12-17T13:17:44Z",
+   "trades": 22,
+   "net_pct": 55.34,
+   "last_closed": "2026-12-22T07:07:47Z",
    "keys_at_last": [
-    "DOGEUSDT|2026-12-08T16:08:45Z|2026-12-17T13:17:44Z"
+    "NEARUSDT|2026-12-07T04:08:45Z|2026-12-22T07:07:47Z"
    ],
    "tier": "main",
-   "win_rate": 0.476,
-   "progress": "21/100",
+   "win_rate": 0.5,
+   "progress": "22/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
@@ -77,6 +77,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-22T01:38:29.688Z",
+ "generated": "2026-12-22T07:24:15.208Z",
  "ready_after": 100
 }

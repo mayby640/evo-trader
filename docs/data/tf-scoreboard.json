@@ -31,17 +31,17 @@
    "status": "جمع بيانات"
   },
   "1h": {
-   "wins": 0,
+   "wins": 1,
    "losses": 1,
-   "trades": 1,
-   "net_pct": -1.562,
-   "last_closed": "2026-12-03T09:24:44Z",
+   "trades": 2,
+   "net_pct": 0.253,
+   "last_closed": "2026-12-23T00:32:45Z",
    "keys_at_last": [
-    "DOGEUSDT|2026-12-03T06:04:45Z|2026-12-03T09:24:44Z"
+    "XRPUSDT|2026-12-22T22:07:45Z|2026-12-23T00:32:45Z"
    ],
    "tier": "main",
-   "win_rate": 0,
-   "progress": "1/100",
+   "win_rate": 0.5,
+   "progress": "2/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
@@ -77,6 +77,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-22T23:44:38.511Z",
+ "generated": "2026-12-23T01:29:19.506Z",
  "ready_after": 100
 }

@@ -47,16 +47,16 @@
   },
   "4h": {
    "wins": 11,
-   "losses": 15,
-   "trades": 26,
-   "net_pct": 36.625,
-   "last_closed": "2026-12-22T21:45:45Z",
+   "losses": 16,
+   "trades": 27,
+   "net_pct": 32.324,
+   "last_closed": "2026-12-24T13:57:44Z",
    "keys_at_last": [
-    "AVAXUSDT|2026-12-22T20:09:45Z|2026-12-22T21:45:45Z"
+    "XRPUSDT|2026-12-23T04:08:44Z|2026-12-24T13:57:44Z"
    ],
    "tier": "main",
-   "win_rate": 0.423,
-   "progress": "26/100",
+   "win_rate": 0.407,
+   "progress": "27/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
@@ -77,6 +77,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-24T13:28:51.955Z",
+ "generated": "2026-12-24T19:24:02.094Z",
  "ready_after": 100
 }

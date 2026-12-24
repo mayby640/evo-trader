@@ -786,12 +786,14 @@ export class Bot {
     return { n: dec.length, opened }; }
   async llmStep(market) { const now = Date.now(), nowIso = iso(now); const hour = nowIso.slice(0, 13), day = cairoDay(now); const s = await this.llmLoad(market); const out = { market, at: nowIso };
     if (s.f.day !== day) { s.f.day = day; s.f.dayN = 0; s.f.corr = { streak: 0, hist: [], single: false, switchedAt: null }; } // a new day re-tests batching
-    if (s.desk.hourTry !== hour) { s.desk.hourTry = hour; s.desk.tries = 0; } // retry budget is per hour: a failed hour must not lock the desk out forever if (s.f.hour !== hour) { s.f.hour = hour; s.f.hourN = 0; }
+    if (s.desk.hourTry !== hour) { s.desk.hourTry = hour; s.desk.tries = 0; } // retry budget is per hour: a failed hour must not lock the desk out forever
+    if (s.f.hour !== hour) { s.f.hour = hour; s.f.hourN = 0; }
     const q = (await this.s.storage.get("llmq:" + market)) || []; const need = new Set();
     for (const a of [s.yes, s.no, s.desk]) for (const p of a.positions) need.add(p.symbol);
     let qs = {}; if (need.size) { try { qs = market === "forex" ? await fxQuotes([...need], now) : await quotes([...need]); } catch (e) { out.q_err = String(e).slice(0, 60); } }
     out.closed = this.llmExits(s.yes, qs, now, nowIso, market, 6) + this.llmExits(s.no, qs, now, nowIso, market, 6) + this.llmExits(s.desk, qs, now, nowIso, market, 8);
-    if (q.length && s.f.hourN < LLMX.perHour && s.f.dayN < LLMX.perDay && (s.f.failStreak || 0) < LLMX.failStreakMax) {
+    const probeDue = (s.f.failStreak || 0) >= LLMX.failStreakMax && s.f.probeHour !== hour; // breaker probe: one batch per new hour, so a dead filter can come back on its own
+    if (q.length && s.f.hourN < LLMX.perHour && s.f.dayN < LLMX.perDay && ((s.f.failStreak || 0) < LLMX.failStreakMax || probeDue)) {
       const batch = []; let skipped = 0; const cap = (s.f.corr && s.f.corr.single) ? 1 : LLMX.batchMax; // correlation guard: single calls once batching judged everything alike
       while (q.length && batch.length < cap) { const it0 = q.shift(); const ps = llmPreScreen(it0, s.f.log, now); if (ps.skip) { skipped++; continue; } batch.push(it0); }
       out.skipped = skipped; out.batch = batch.length;
@@ -815,6 +817,7 @@ export class Bot {
           if (s.f.corr.single && !before) { s.f.corr.switchedAt = nowIso; s.f.log.push({ at: nowIso, verdict: "corr-switch", reason: "batches judged alike: streak " + s.f.corr.streak + ", same-direction " + s.f.corr.samePct + "% over " + s.f.corr.hist.length, conf: 0, provider: null }); out.corr_switch = true; } }
         s.f.failStreak = fail === batch.length ? (s.f.failStreak || 0) + 1 : 0;
         if (s.f.failStreak >= LLMX.failStreakMax) { s.f.degraded = hour; out.degraded = true; }
+        if (probeDue) { out.probe = true; if (fail < batch.length) { s.f.probeHour = null; delete s.f.degraded; } else { s.f.probeHour = hour; } } // probe answered: breaker clears; probe failed: stay locked and retry next hour
       }
     }
     if (deskDue(s.desk, hour, now, 3, LLMX.deskGapMs)) { s.desk.tries = (s.desk.tries || 0) + 1; s.desk.lastTry = now; try { const dc = await this.llmDeskCycle(market, s, now, nowIso); out.desk = dc; if (dc && !dc.err && !dc.none) { s.desk.hour = hour; s.desk.tries = 0; } } catch (e) { out.desk_err = String(e).slice(0, 80); } }

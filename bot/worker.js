@@ -313,6 +313,7 @@ const LLM_PROVIDERS = [
   { name: "gemini", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: "GEMINI_API_KEY", model: "gemini-2.5-flash" },
   { name: "gemini-pro", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: "GEMINI_API_KEY", model: "gemini-2.5-pro" },
   { name: "groq", base: "https://api.groq.com/openai/v1", key: "GROQ_API_KEY", model: "openai/gpt-oss-120b" },
+  { name: "groq-20b", base: "https://api.groq.com/openai/v1", key: "GROQ_API_KEY", model: "openai/gpt-oss-20b" }, // second groq model: gpt-oss-120b hits its 100 req/day cap and takes the whole fast chain down with it (separate quota per model)
   { name: "cohere", base: "https://api.cohere.ai/compatibility/v1", key: "COHERE_API_KEY", model: "command-a-03-2025" },
   { name: "zai", base: "https://api.z.ai/api/paas/v4", key: "ZAI_API_KEY", model: "glm-4.5-flash" },
   { name: "or-qwen-coder", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", model: "qwen/qwen3-coder:free" },
@@ -325,7 +326,7 @@ const LLM_COOL = new Map(); // provider -> cool-until ms: a provider that answer
 const LLM_COOL_MS = 120000;
 async function llmChat(env, prompt, maxTokens, task, prefer) { // model routing per task: prefer = manual provider choice from the Telegram bot, tried first with the normal chain as fallback "chat"/"audit" (and default) = strongest first (Gemini, then Groq, OpenRouter); "fast" (news assessor, tagging, classification) = Groq first, Gemini only as fallback, so the free Gemini quota stays for chat. Handled model is logged via env.__route
   const errs = [];
-  const P = n => LLM_PROVIDERS.find(x => x.name === n); let names = task === "code" ? ["gemini-pro", "groq", "or-qwen-coder", "or-deepseek", "or-nemotron-ultra", "zai", "cohere"] : task === "fast" ? ["groq", "zai", "github", "mistral", "workers-ai", "cohere", "openrouter"] : ["gemini", "groq", "zai", "github", "mistral", "cohere", "workers-ai", "openrouter"]; // fast tasks never touch Gemini
+  const P = n => LLM_PROVIDERS.find(x => x.name === n); let names = task === "code" ? ["gemini-pro", "groq", "or-qwen-coder", "or-deepseek", "or-nemotron-ultra", "zai", "cohere"] : task === "fast" ? ["groq", "groq-20b", "zai", "github", "mistral", "workers-ai", "cohere", "openrouter", "gemini"] : ["gemini", "groq", "zai", "github", "mistral", "cohere", "workers-ai", "openrouter"]; // fast tasks keep Gemini LAST (quota saved for chat) but no longer out of the chain: with groq capped and the openrouter free models dead the chain was empty and every review came back unfiltered (2026-12-25)
   if (prefer && P(prefer)) names = [prefer].concat(names.filter(n => n !== prefer)); // manual choice: chosen provider first, the rest of the chain unchanged as fallback
   for (const nm of names) {
     if (nm === "workers-ai") { if (env && env.AI) { try { const r = await env.AI.run(NEWS_AI_MODEL, { messages: [{ role: "user", content: prompt }], max_tokens: maxTokens }); const t = r && (r.response || r.result); if (t) { globalThis.__errs = errs.join(" | ").slice(0, 500); if (env && env.__route) env.__route(task || "chat", "workers-ai"); return { text: typeof t === "string" ? t : JSON.stringify(t), provider: "workers-ai" }; } errs.push("workers-ai:empty"); } catch (e) { errs.push("workers-ai:" + String(e).slice(0, 30)); } } continue; }

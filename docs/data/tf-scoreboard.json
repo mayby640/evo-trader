@@ -62,21 +62,21 @@
   },
   "1d": {
    "wins": 5,
-   "losses": 2,
-   "trades": 7,
-   "net_pct": 57.363,
-   "last_closed": "2026-12-17T17:08:44Z",
+   "losses": 3,
+   "trades": 8,
+   "net_pct": 48.11,
+   "last_closed": "2026-12-27T04:50:45Z",
    "keys_at_last": [
-    "FILUSDT|2026-12-01T07:51:45Z|2026-12-17T17:08:44Z"
+    "BTCUSDT|2026-12-18T00:09:45Z|2026-12-27T04:50:45Z"
    ],
    "tier": "main",
-   "win_rate": 0.714,
-   "progress": "7/100",
+   "win_rate": 0.625,
+   "progress": "8/100",
    "champion_gate": "weak",
    "status": "جمع بيانات"
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-27T01:24:02.552Z",
+ "generated": "2026-12-27T06:45:22.164Z",
  "ready_after": 100
 }

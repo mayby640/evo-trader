@@ -310,18 +310,18 @@ function parseAiClear(text, market) { let j; try { const m = String(text).match(
 // LLM chain: the same providers/order as bot/llm.py (Gemini, Groq, OpenRouter, keyless Pollinations), then Workers AI as last fallback.
 // Keys are Worker secrets (GEMINI_API_KEY, GROQ_API_KEY, OPENROUTER_API_KEY); providers without a key are skipped. Never logged.
 const LLM_PROVIDERS = [
-  { name: "gemini", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: "GEMINI_API_KEY", model: "gemini-2.5-flash" },
-  { name: "gemini-pro", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: "GEMINI_API_KEY", model: "gemini-2.5-pro" },
-  { name: "groq", base: "https://api.groq.com/openai/v1", key: "GROQ_API_KEY", model: "openai/gpt-oss-120b" },
-  { name: "groq-20b", base: "https://api.groq.com/openai/v1", key: "GROQ_API_KEY", model: "openai/gpt-oss-20b" }, // second groq model: gpt-oss-120b hits its 100 req/day cap and takes the whole fast chain down with it (separate quota per model)
-  { name: "cohere", base: "https://api.cohere.ai/compatibility/v1", key: "COHERE_API_KEY", model: "command-a-03-2025" },
-  { name: "zai", base: "https://api.z.ai/api/paas/v4", key: "ZAI_API_KEY", model: "glm-4.5-flash" },
-  { name: "or-qwen-coder", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", model: "qwen/qwen3-coder:free" },
-  { name: "or-deepseek", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", model: "deepseek/deepseek-r1:free" },
-  { name: "or-nemotron-ultra", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", model: "nvidia/nemotron-3-ultra-550b-a55b:free" },
-  { name: "openrouter", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", model: "openrouter/free" },
-  { name: "github", base: "https://models.github.ai/inference", key: "GITHUB_MODELS_TOKEN", model: "openai/gpt-4o-mini" },
-  { name: "mistral", base: "https://api.mistral.ai/v1", key: "MISTRAL_API_KEY", model: "mistral-small-latest" }];
+  { name: "gemini", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: "GEMINI_API_KEY", altKey: "GEMINI_API_KEY_2", model: "gemini-2.5-flash" },
+  { name: "gemini-pro", base: "https://generativelanguage.googleapis.com/v1beta/openai", key: "GEMINI_API_KEY", altKey: "GEMINI_API_KEY_2", model: "gemini-2.5-pro" },
+  { name: "groq", base: "https://api.groq.com/openai/v1", key: "GROQ_API_KEY", altKey: "GROQ_API_KEY_2", model: "openai/gpt-oss-120b" },
+  { name: "groq-20b", base: "https://api.groq.com/openai/v1", key: "GROQ_API_KEY", altKey: "GROQ_API_KEY_2", model: "openai/gpt-oss-20b" }, // second groq model: gpt-oss-120b hits its 100 req/day cap and takes the whole fast chain down with it (separate quota per model)
+  { name: "cohere", base: "https://api.cohere.ai/compatibility/v1", key: "COHERE_API_KEY", altKey: "COHERE_API_KEY_2", model: "command-a-03-2025" },
+  { name: "zai", base: "https://api.z.ai/api/paas/v4", key: "ZAI_API_KEY", altKey: "ZAI_API_KEY_2", model: "glm-4.5-flash" },
+  { name: "or-qwen-coder", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", altKey: "OPENROUTER_API_KEY_2", model: "qwen/qwen3-coder:free" },
+  { name: "or-deepseek", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", altKey: "OPENROUTER_API_KEY_2", model: "deepseek/deepseek-r1:free" },
+  { name: "or-nemotron-ultra", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", altKey: "OPENROUTER_API_KEY_2", model: "nvidia/nemotron-3-ultra-550b-a55b:free" },
+  { name: "openrouter", base: "https://openrouter.ai/api/v1", key: "OPENROUTER_API_KEY", altKey: "OPENROUTER_API_KEY_2", model: "openrouter/free" },
+  { name: "github", base: "https://models.github.ai/inference", key: "GITHUB_MODELS_TOKEN", altKey: "GITHUB_MODELS_TOKEN_2", model: "openai/gpt-4o-mini" },
+  { name: "mistral", base: "https://api.mistral.ai/v1", key: "MISTRAL_API_KEY", altKey: "MISTRAL_API_KEY_2", model: "mistral-small-latest" }];
 const LLM_COOL = new Map(); // provider -> cool-until ms: a provider that answered 429 is skipped instead of being retried every cycle (graceful degradation, no quota wasted on known-limited providers)
 const LLM_COOL_MS = 120000;
 async function llmChat(env, prompt, maxTokens, task, prefer) { // model routing per task: prefer = manual provider choice from the Telegram bot, tried first with the normal chain as fallback "chat"/"audit" (and default) = strongest first (Gemini, then Groq, OpenRouter); "fast" (news assessor, tagging, classification) = Groq first, Gemini only as fallback, so the free Gemini quota stays for chat. Handled model is logged via env.__route
@@ -330,14 +330,21 @@ async function llmChat(env, prompt, maxTokens, task, prefer) { // model routing 
   if (prefer && P(prefer)) names = [prefer].concat(names.filter(n => n !== prefer)); // manual choice: chosen provider first, the rest of the chain unchanged as fallback
   for (const nm of names) {
     if (nm === "workers-ai") { if (env && env.AI) { try { const r = await env.AI.run(NEWS_AI_MODEL, { messages: [{ role: "user", content: prompt }], max_tokens: maxTokens }); const t = r && (r.response || r.result); if (t) { globalThis.__errs = errs.join(" | ").slice(0, 500); if (env && env.__route) env.__route(task || "chat", "workers-ai"); return { text: typeof t === "string" ? t : JSON.stringify(t), provider: "workers-ai" }; } errs.push("workers-ai:empty"); } catch (e) { errs.push("workers-ai:" + String(e).slice(0, 30)); } } continue; }
-    const pr = P(nm);
-    if ((LLM_COOL.get(nm) || 0) > Date.now()) { errs.push(nm + ":cool"); continue; }
-    const key = pr.key ? (env && env[pr.key]) : ""; if (pr.key && !key) continue;
-    try { const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), task === "code" ? 45000 : 12000);
-      const r = await fetch(pr.base + "/chat/completions", { method: "POST", signal: ctl.signal, headers: Object.assign({ "content-type": "application/json", accept: "application/json" }, key ? { authorization: "Bearer " + key } : {}), body: JSON.stringify(Object.assign({ model: pr.model, messages: [{ role: "user", content: prompt }], max_tokens: maxTokens, temperature: 0.2 }, pr.name.startsWith("gemini") ? { reasoning_effort: "low" } : {})) }); clearTimeout(to);
-      if (env && env.__stat) env.__stat(pr.name, r.status, r.headers); if (r.status === 429) LLM_COOL.set(pr.name, Date.now() + LLM_COOL_MS); if (r.ok) LLM_COOL.delete(pr.name); if (!r.ok) { let bd = ""; try { bd = (await r.text()).replace(/\s+/g, " ").slice(0, 110); } catch (e) {} errs.push(pr.name + ":" + r.status + (r.status === 429 ? " " + ((bd.match(/(per (day|minute)[^.]{0,60}|Limit \d+, Used \d+|try again in [^.]{0,15})/g) || []).join(";") || bd.slice(0, 60)) : "")); continue; }
-      const raw = await r.text(); let j = null; try { j = JSON.parse(raw); } catch (e) { errs.push(pr.name + ":nonjson:" + raw.replace(/\s+/g, " ").slice(0, 70)); continue; } const t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content; if (t) { globalThis.__errs = errs.join(" | ").slice(0, 500); if (env && env.__route) env.__route(task || "chat", pr.name); return { text: t, provider: pr.name }; } errs.push(pr.name + ":empty");
-    } catch (e) { if (env && env.__stat) env.__stat(pr.name, 0, null); errs.push(pr.name + ":" + String(e).slice(0, 30)); } }
+    const pr = P(nm); // key rotation (owner request 2026-12-28): the primary key first, then the provider's backup key in the SAME cycle when the primary answers 429/401. Each key is cooled and counted separately, so the primary is retried as soon as its window resets.
+    const kNames = (pr.key ? [pr.key] : [""]).concat(pr.altKey ? [pr.altKey] : []);
+    for (const kn of kNames) {
+      const tag = (!kn || kn === pr.key) ? pr.name : pr.name + "#2";
+      if ((LLM_COOL.get(tag) || 0) > Date.now()) { errs.push(tag + ":cool"); continue; }
+      const key = kn ? (env && env[kn]) : ""; if (kn && !key) continue;
+      try { const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), task === "code" ? 45000 : 12000);
+        const r = await fetch(pr.base + "/chat/completions", { method: "POST", signal: ctl.signal, headers: Object.assign({ "content-type": "application/json", accept: "application/json" }, key ? { authorization: "Bearer " + key } : {}), body: JSON.stringify(Object.assign({ model: pr.model, messages: [{ role: "user", content: prompt }], max_tokens: maxTokens, temperature: 0.2 }, pr.name.startsWith("gemini") ? { reasoning_effort: "low" } : {})) }); clearTimeout(to);
+        if (env && env.__stat) env.__stat(tag, r.status, r.headers);
+        if (r.status === 429 || r.status === 401) { if (r.status === 429) LLM_COOL.set(tag, Date.now() + LLM_COOL_MS); let bd = ""; try { bd = (await r.text()).replace(/\s+/g, " ").slice(0, 110); } catch (e) {} errs.push(tag + ":" + r.status + (r.status === 429 ? " " + ((bd.match(/(per (day|minute)[^.]{0,60}|Limit \d+, Used \d+|try again in [^.]{0,15})/g) || []).join(";") || bd.slice(0, 60)) : "")); continue; }
+        if (!r.ok) { let bd = ""; try { bd = (await r.text()).replace(/\s+/g, " ").slice(0, 110); } catch (e) {} errs.push(tag + ":" + r.status + " " + bd.slice(0, 60)); continue; }
+        LLM_COOL.delete(tag);
+        const raw = await r.text(); let j = null; try { j = JSON.parse(raw); } catch (e) { errs.push(tag + ":nonjson:" + raw.replace(/\s+/g, " ").slice(0, 70)); continue; } const t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content; if (t) { globalThis.__errs = errs.join(" | ").slice(0, 500); if (env && env.__route) env.__route(task || "chat", tag); return { text: t, provider: tag }; } errs.push(tag + ":empty");
+      } catch (e) { if (env && env.__stat) env.__stat(tag, 0, null); errs.push(tag + ":" + String(e).slice(0, 30)); }
+    } }
   throw new Error("all providers failed " + errs.join(","));
 }
 // ---------- risk guard (main accounts only; blocks NEW entries, open positions keep their stop/target) ----------

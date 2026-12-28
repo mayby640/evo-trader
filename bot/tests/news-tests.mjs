@@ -45,15 +45,16 @@ let bad=await b.fetch(new Request("https://do/control?market=crypto&action=close
 { b.noAssess=false; let seenPrompt=""; const ask=(ans)=>{ b.llmFn=async(e,prompt)=>{ aiCalls++; seenPrompt=prompt; if(ans==="THROW") throw new Error("quota"); return {text:ans,provider:"mock"}; }; };
   const mk=t=>`<rss><channel><item><title>${t}</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
   const reset=()=>{ st=store.get("st:crypto"); st.news.assess_at=0; st.news.last=0; st.news.ai_calls=0; st.news.ai_day=new Date(Date.now()+2*3600000).toISOString().slice(0,10); store.set("st:crypto",st); };
+  const tick2=async()=>await b.tick("crypto"); // one assess call per cycle covers the whole universe
   mockXml=mk("Calm session, Bitcoin trades flat");
   // failure: nothing happens, existing block stays
-  st=store.get("st:crypto"); st.news.blocks.BTCUSDT={until:Date.now()+3600000,reason:"x",title:"old",ts:new Date().toISOString()}; store.set("st:crypto",st); reset(); ask("THROW"); r=await b.tick("crypto"); assert(/^err/.test(r.news.assess)); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
+  st=store.get("st:crypto"); st.news.blocks.BTCUSDT={until:Date.now()+3600000,reason:"x",title:"old",ts:new Date().toISOString()}; store.set("st:crypto",st); reset(); ask("THROW"); r=await tick2(); assert(/^err/.test(r.news.assess)); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
   // garbage: no decision
-  reset(); ask("not json"); r=await b.tick("crypto"); assert.equal(r.news.assess,"unparseable"); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
+  reset(); ask("not json"); r=await tick2(); assert.equal(r.news.assess,"unparseable"); assert(newsBlocked(store.get("st:crypto"),"BTCUSDT",Date.now()));
   // prompt carries prices, accounts, market state and current blocks
-  reset(); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"هادئ"}'); r=await b.tick("crypto"); assert(seenPrompt.includes("ACCOUNTS")&&seenPrompt.includes("BTC ")&&seenPrompt.includes("CURRENT BLOCKS: BTCUSDT")&&seenPrompt.includes("market OPEN")); assert.equal(store.get("st:crypto").news.assess_last.view,"هادئ");
+  reset(); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"هادئ"}'); r=await tick2(); assert(seenPrompt.includes("ACCOUNTS")&&seenPrompt.includes("BTC ")&&seenPrompt.includes("CURRENT BLOCKS: BTCUSDT")&&seenPrompt.includes("market OPEN")); assert.equal(store.get("st:crypto").news.assess_last.view,"هادئ");
   // assessor reads the accumulated review lessons as weak hints, never sole block grounds (parent approval 2026-12-02 00:14 under the 18:16 improvements grant)
-  reset(); st=store.get("st:crypto"); st.lessons=[{ts:new Date().toISOString(),market:"crypto",n:60,lessons:["درس اختباري مميز عن خسائر 4h المتكررة"],note:"ن"}]; store.set("st:crypto",st); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto");
+  reset(); st=store.get("st:crypto"); st.lessons=[{ts:new Date().toISOString(),market:"crypto",n:60,lessons:["درس اختباري مميز عن خسائر 4h المتكررة"],note:"ن"}]; store.set("st:crypto",st); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"x"}'); await tick2();
   assert(seenPrompt.includes("LESSONS FROM OUR OWN CLOSED-TRADE REVIEWS")&&seenPrompt.includes("درس اختباري مميز"),"assessor prompt carries accumulated lessons");
   st=store.get("st:crypto"); st.lessons=[]; store.set("st:crypto",st);
   // lift decided by LLM

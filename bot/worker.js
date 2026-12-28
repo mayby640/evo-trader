@@ -1071,17 +1071,21 @@ export class Bot {
     const hasBlocks = Object.values(nw.blocks).some(b => b.until > now); if (!open && !hasBlocks) { out.news.assess = "skip:market-closed"; return; }
     const day = cairoDay(now); if (nw.ai_day !== day) { nw.ai_day = day; nw.ai_calls = 0; }
     if (nw.ai_calls >= aiCap) { out.news.assess = "daily-cap"; return; }
-    nw.assess_at = now; nw.ai_calls++; st.dirty = true;
-    // two calls per full cycle (owner request 2026-12-28): each cycle assesses half the universe with its own freshly fetched candles, and the
-    // halves alternate so every symbol is covered within two cycles. No candle is reused from an older cycle, and the fetches stay under the
-    // per-invocation subrequest cap (22 symbols x 4 timeframes in one tick is ~88 fetches, which is what broke the tick with "Too many subrequests").
-    const symsAll = market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS; const halfN = nw.assess_half === undefined ? 0 : (nw.assess_half + 1) % 2; nw.assess_half = halfN; const cutAt = Math.ceil(symsAll.length / 2);
-    const syms = halfN === 0 ? symsAll.slice(0, cutAt) : symsAll.slice(cutAt); out.news.assess_half = halfN ? "B" : "A"; out.news.assess_syms = syms.length;
+    // one LLM call per cycle over the WHOLE universe (owner design 2026-12-28): the candle download is split into two batches inside the same
+    // invocation, the second batch reuses the first batch's 1h/1d candles from a short-lived cache (seconds old, hard cap 2 minutes) and the model
+    // answers once for all symbols. Nothing is reused from an older cycle. 15m/5m are not part of this view; the entry/filter path is untouched.
+    const symsAll = market === "forex" ? FOREX_SYMBOLS : CRYPTO_SYMBOLS; const cutAt = Math.ceil(symsAll.length / 2);
+    const symsA = symsAll.slice(0, cutAt), symsB = symsAll.slice(cutAt);
     const KC = (this.kc && this.kc[market]) || {}; const blind = []; const lines = [];
-    // fresh candles for this half only (1h + 1d; 4h is derived from the 1h series below, 15m is not needed for a risk view)
-    if (kfn) { let n = 0; for (const tf of ["1h", "1d"]) for (const sym of syms) { if (n >= 26) break; const e = KC[sym + tf]; if (e && e.cur === Math.floor(now / TF_MS[tf])) continue; n++; try { await kfn(sym, tf); } catch (e2) {} } out.news.assess_fetched = n; }
-    const sh = s2 => s2.replace("USDT", "").replace("=X", ""); const meas = {};
-    for (const sym of syms) { const q = qs[sym]; const parts = []; let fast = false; for (const tf of ["1h", "4h", "1d"]) { const e = KC[sym + tf]; let kl = e && e.kl; if (tf === "4h") { const e1 = KC[sym + "1h"]; kl = e1 && e1.kl && e1.kl.length > 120 ? resample4h(e1.kl) : null; } if (!kl || kl.length < 55) continue; const c = kl.map(k => k.c); const f = last(ema(c, 20)), sl = last(ema(c, 50)); const a = last(atr(kl.map(k => k.h), kl.map(k => k.l), c, 14)); const n = c.length; const chg = (c[n - 1] / c[n - 2] - 1) * 100, atrp = (a || 0) / c[n - 1] * 100; if ((tf === "15m" || tf === "1h") && atrp > 0 && Math.abs(chg) >= atrp) fast = true; parts.push(tf + ":" + rnd(chg, 2) + "% " + (f > sl ? "up" : "down") + " atr" + rnd(atrp, 2) + "%"); }
+    const fresh = {}; let fetched = 0;
+    const fetchBatch = async (list) => { if (!kfn) return; for (const tf of ["1h", "1d"]) for (const sym of list) { const e = KC[sym + tf]; const cur = Math.floor(now / TF_MS[tf]); if (e && e.cur === cur) { fresh[sym + tf] = e.kl; continue; } fetched++; try { fresh[sym + tf] = await kfn(sym, tf); } catch (e2) {} } };
+    await fetchBatch(symsA); nw.kcache = { at: now, kl: Object.assign({}, fresh) };   // batch 1 lands in the short-lived cache
+    await fetchBatch(symsB);                                                          // batch 2 is fetched live
+    const cacheAge = Math.max(0, now - (nw.kcache.at || now)); out.news.assess_age_s = Math.round(cacheAge / 1000); out.news.assess_fetched = fetched;
+    const KL = (sym, tf) => fresh[sym + tf] || (nw.kcache.kl[sym + tf] || null);
+    nw.assess_at = now; nw.ai_calls++; nw.assess_cache_age = cacheAge; out.news.assess_syms = symsAll.length; st.dirty = true;
+    const sh = s2 => s2.replace("USDT", "").replace("=X", ""); const meas = {}; const symsPaired = symsAll.slice();
+    for (const sym of symsPaired) { const q = qs[sym]; const parts = []; let fast = false; for (const tf of ["1h", "4h", "1d"]) { let kl = KL(sym, tf); if (tf === "4h") { const k1 = KL(sym, "1h"); kl = k1 && k1.length > 120 ? resample4h(k1) : null; } if (!kl || kl.length < 55) continue; const c = kl.map(k => k.c); const f = last(ema(c, 20)), sl = last(ema(c, 50)); const a = last(atr(kl.map(k => k.h), kl.map(k => k.l), c, 14)); const n = c.length; const chg = (c[n - 1] / c[n - 2] - 1) * 100, atrp = (a || 0) / c[n - 1] * 100; if ((tf === "15m" || tf === "1h") && atrp > 0 && Math.abs(chg) >= atrp) fast = true; parts.push(tf + ":" + rnd(chg, 2) + "% " + (f > sl ? "up" : "down") + " atr" + rnd(atrp, 2) + "%"); }
       if (!q || q.stale) blind.push(sh(sym) + ":no-fresh-quote"); else if (!parts.length) blind.push(sh(sym) + ":no-candles-yet");
       const poss = []; for (const [tf, acct] of Object.entries(st.accounts)) for (const pos of acct.positions) if (pos.symbol === sym && q) poss.push(tf + (pos.side === 1 ? " long " : " short ") + rnd(pos.side * (q.mid / pos.entry_mid - 1) * 100, 2) + "%");
       const spBp = q && q.bid && q.ask ? (q.ask - q.bid) / q.mid * 10000 : 0; const sp = spBp ? spreadStat(nw, sym, spBp) : null; meas[sym] = sp ? { spCur: sp.cur, spTyp: sp.typ, spN: sp.n, fast } : { fast };
@@ -1101,12 +1105,12 @@ export class Bot {
     if (d && d.items && d.items.length + (nw.impact_total || 0) >= 0) { try { const mm = await this.newsLearn(st, nw, d, market, qs, now, nowIso, hl, out); if (mm && !(d.mood && Object.keys(d.mood).length)) d.mood = mm; } catch (e) { out.news.learn_err = String(e).slice(0, 120); } }
     if (d && d.mood) { nw.mood = nw.mood || {}; let nz = 0; for (const [sy, v] of Object.entries(d.mood)) { const old = nw.mood[sy]; nw.mood[sy] = { s: v, ts: now, prev: old && typeof old.s === "number" && now - old.ts < 40 * 60000 ? old.s : null }; if (v !== 0) nz++; }
       if (open) for (const [tf, acct] of Object.entries(st.accounts)) for (const pos of [...acct.positions]) { const m = nw.mood[pos.symbol]; if (!m || m.prev === null || m.prev === undefined) continue; if (pos.side * m.s > -NEWS_EXIT_THR || pos.side * m.prev > -NEWS_EXIT_THR) continue; const q = qs[pos.symbol]; if (!q || q.stale) continue; const rec = closePos(acct, pos, q, "news-conflict", nowIso); st.dirty = true; out.news.conflict_closed = (out.news.conflict_closed || []).concat([tf + ":" + pos.symbol]); st.decisions.push({ ts: nowIso, kind: "exit", market, tf, symbol: pos.symbol, side: rec.side, role: "champion", genome: pos.genome, reason: "news-conflict", pnl: rec.pnl, why: "إغلاق: مزاج الأخبار ضد الصفقة مرتين ورا بعض (" + m.prev + " ثم " + m.s + ")" }); } nw.mood_n = Object.keys(d.mood).length; nw.mood_nz = nz; nw.mood_ts = nowIso; st.dirty = true; }
-    nw.assess_last = { ts: nowIso, ok: !!d, provider: r.provider, view: d ? d.view : "", blind, seen: syms.length - blind.length };
+    nw.assess_last = { ts: nowIso, ok: !!d, provider: r.provider, view: d ? d.view : "", blind, seen: symsAll.length - blind.length, cache_age_s: Math.round(cacheAge / 1000) };
     if (!d) { out.news.assess = "unparseable"; nw.assess_last.raw = String(r.text).slice(0, 160) + " ... " + String(r.text).slice(-80); return; }
     if (d.need && d.need.length > 15) { try { await this.suggest("need:" + hash32(d.need.slice(0, 40)), d.need); } catch (e) {} }
     // self-detected needs
     try { const stt = nw.stats[day] || {}; for (const [pn, x] of Object.entries(stt)) if (x.r429 >= 6) await this.suggest("429:" + pn, "مزود " + pn + " رجّع حد الاستخدام (429) " + x.r429 + " مرة النهارده. لو عايز أرفع الدقة: ممكن تضيف مفتاح بحصة أكبر أو نقلل تكرار التقييم من 10 دقايق. أنا شغال على المزودين التانيين دلوقتي."); if (nw.ai_calls >= aiCap * 0.8) await this.suggest("cap", "وصلنا 80% من سقف نداءات الـLLM اليومي (" + nw.ai_calls + "/" + aiCap + "). لو تحب أرفع السقف أو أخلي التقييم كل 15 دقيقة."); if (blind.length >= syms.length / 2) await this.suggest("blind", "أكتر من نص الرموز مفيهاش شموع كافية للتقييم دلوقتي، فقراراتي أضعف. لو استمر هعمل تحميل أبطأ للشموع أو أقلل الرموز."); } catch (e) {}
-    const act = []; const thin = (syms.length - blind.length) < syms.length / 2; if (thin) out.news.assess = "ok:" + r.provider + ":thin-data(no new blocks)";
+    const act = []; const thin = (symsAll.length - blind.length) < symsAll.length / 2; if (thin) out.news.assess = "ok:" + r.provider + ":thin-data(no new blocks)";
     const items = d.symbols.filter(x => !(thin && x.action === "block")).map(x => ({ sym: x.sym, action: x.action, risk: x.risk, close: x.close, reason: x.reason })); if (d.market.action !== "hold" && !(thin && d.market.action === "block")) items.push({ sym: "ALL", action: d.market.action, risk: "medium", close: false, reason: d.market.reason });
     for (const it of items) { const bk = nw.blocks[it.sym]; const active = bk && bk.until > now;
       if (it.action === "block" && !active) { const m = meas[it.sym] || {};

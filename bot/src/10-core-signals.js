@@ -63,8 +63,8 @@ function roc(c, p = 10) { const o = new Array(c.length).fill(null); for (let i =
 const last = s => (s.length && s[s.length - 1] !== null) ? s[s.length - 1] : null;
 
 // ---------- plugins (self-development: tools added under bot/plugins/**, bundled at build time, pure functions only) ----------
-const LIBS = {};
-const PLUGINS = {};
+const LIBS = {}; /*@@LIBS@@*/
+const PLUGINS = {}; /*@@PLUGINS@@*/
 const PLUGIN_OFF = new Set(), PLUGIN_ERR = {}, PLUGIN_MAX_ERR = 5;
 function pluginVote(name, p, x) { const pl = PLUGINS[name]; if (!pl || PLUGIN_OFF.has(name)) return 0;
   try { const z = pl.vote(p, x, { ema, sma, rsi, macd, bollinger, stoch, atr, adx, obv, roc, last, libs: LIBS }); if (typeof z !== "number" || !isFinite(z)) throw new Error("bad vote"); return z > 0 ? 1 : z < 0 ? -1 : 0; }

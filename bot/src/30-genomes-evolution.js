@@ -133,11 +133,20 @@ const LLM_PROVIDERS = [
 const LLM_COOL = new Map(); // provider -> cool-until ms: a provider that answered 429 is skipped instead of being retried every cycle (graceful degradation, no quota wasted on known-limited providers)
 const LLM_COOL_MS = 120000;
 // subrequest accounting (diagnostics only): every outbound fetch in an invocation is counted, retries included.
-const SR_SOFT = 52;
+const SR_SOFT = 45;
 // global per-invocation budget (owner-approved 2026-12-29): optional background work (shadow training, explorer, study, evolve)
 // is skipped once the invocation is close to the platform's 50-subrequest ceiling, so entry candles, news, calendar and
 // position management always fit. Nothing about trading rules changes: only research work is deferred to a later tick.
-const SR_TOTAL = 44; let __sr = 0, __srFail = null; { const of = globalThis.fetch.bind(globalThis); globalThis.fetch = async (...a) => { let r; try { r = await of(...a); } catch (e) { __sr++; throw e; } const cs = r && r.headers && r.headers.get ? r.headers.get("cf-cache-status") : null; if (cs !== "HIT") __sr++; return r; }; } // counts only requests Cloudflare actually bills: a cached response (cf-cache-status HIT) is not a subrequest
+const SR_TOTAL = 44;
+// per-market subrequest counter (owner review 2026-12-29): crypto and forex each get their own budget instead of sharing
+// one number, and each entry point resets only its own market. Counts only what Cloudflare bills: a cached response
+// (cf-cache-status HIT) is not a subrequest.
+const SR_COUNT = new Map(); let SR_MKT = "shared";
+const srGet = (m) => SR_COUNT.get(m === undefined ? SR_MKT : m) || 0;
+const srReset = (m) => { SR_COUNT.set(m === undefined ? SR_MKT : m, 0); if (m !== undefined) SR_MKT = m; SR_FAIL = null; };
+let SR_FAIL = null;
+{ const of = globalThis.fetch.bind(globalThis); globalThis.fetch = async (...a) => { let r; try { r = await of(...a); } catch (e) { SR_COUNT.set(SR_MKT, srGet() + 1); throw e; } const cs = r && r.headers && r.headers.get ? r.headers.get("cf-cache-status") : null; if (cs !== "HIT") SR_COUNT.set(SR_MKT, srGet() + 1); return r; }; }
+
 async function llmChat(env, prompt, maxTokens, task, prefer) { // model routing per task: prefer = manual provider choice from the Telegram bot, tried first with the normal chain as fallback "chat"/"audit" (and default) = strongest first (Gemini, then Groq, OpenRouter); "fast" (news assessor, tagging, classification) = Groq first, Gemini only as fallback, so the free Gemini quota stays for chat. Handled model is logged via env.__route
   const errs = [];
   const P = n => LLM_PROVIDERS.find(x => x.name === n); let names = task === "code" ? ["gemini-pro", "groq", "or-qwen-coder", "or-deepseek", "or-nemotron-ultra", "zai", "cohere"] : task === "fast" ? ["groq", "groq-20b", "zai", "github", "mistral", "workers-ai", "cohere", "openrouter", "gemini"] : ["gemini", "groq", "zai", "github", "mistral", "cohere", "workers-ai", "openrouter"]; // fast tasks keep Gemini LAST (quota saved for chat) but no longer out of the chain: with groq capped and the openrouter free models dead the chain was empty and every review came back unfiltered (2026-12-25)
@@ -157,7 +166,7 @@ async function llmChat(env, prompt, maxTokens, task, prefer) { // model routing 
         if (!r.ok) { let bd = ""; try { bd = (await r.text()).replace(/\s+/g, " ").slice(0, 110); } catch (e) {} errs.push(tag + ":" + r.status + " " + bd.slice(0, 60)); continue; }
         LLM_COOL.delete(tag);
         const raw = await r.text(); let j = null; try { j = JSON.parse(raw); } catch (e) { errs.push(tag + ":nonjson:" + raw.replace(/\s+/g, " ").slice(0, 70)); continue; } const t = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content; if (t) { globalThis.__errs = errs.join(" | ").slice(0, 500); if (env && env.__route) env.__route(task || "chat", tag); return { text: t, provider: tag }; } errs.push(tag + ":empty");
-      } catch (e) { if (env && env.__stat) env.__stat(tag, 0, null); errs.push(tag + ":" + String(e).slice(0, 30)); if (/Too many subrequests/i.test(String(e))) __srFail = __sr; }
+      } catch (e) { if (env && env.__stat) env.__stat(tag, 0, null); errs.push(tag + ":" + String(e).slice(0, 30)); if (/Too many subrequests/i.test(String(e))) SR_FAIL = srGet(); }
     } }
   throw new Error("all providers failed " + errs.join(","));
 }
@@ -276,12 +285,3 @@ function deskDue(desk, hour, now, triesMax, gapMs) { // one desk attempt at a ti
 function llmCorr(dirs, prev) { // batch-mood monitor: flags batches that judge everything alike and switches to one call per candidate
   const st = Object.assign({ streak: 0, hist: [], single: false, switchedAt: null }, prev || {});
   const d = (Array.isArray(dirs) ? dirs : []).filter(x => x === 0 || x === 1);
-  if (d.length >= 2 && d.every(x => x === d[0])) st.streak = (st.streak || 0) + 1; else st.streak = 0;
-  st.hist = (st.hist || []).concat(d).slice(-LLMX.corrWindow);
-  const ones = st.hist.filter(x => x === 1).length, n = st.hist.length;
-  st.samePct = n >= LLMX.corrWindow ? Math.round(Math.max(ones, n - ones) / n * 1000) / 10 : 0;
-  if (!st.single && ((st.streak || 0) >= LLMX.corrStreakMax || (n >= LLMX.corrWindow && st.samePct > LLMX.corrSamePct))) st.single = true;
-  return st; }
-function llmPreScreen(it, log, now) { // deterministic pre-screen: no call is spent on an obvious duplicate or an obviously weak candidate
-  const l = (Array.isArray(log) ? log : []).slice(-40);
-  if (l.some(x => x && x.sym === it.sym && x.tf === it.tf && x.side === it.side && now - Date.parse(x.at) < 45 * 60000)) return { skip: true, why: "dup" };

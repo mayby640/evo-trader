@@ -47,16 +47,17 @@
   },
   "4h": {
    "wins": 11,
-   "losses": 17,
-   "trades": 28,
-   "net_pct": 27.117,
-   "last_closed": "2026-12-25T08:51:45Z",
+   "losses": 19,
+   "trades": 30,
+   "net_pct": 19.274,
+   "last_closed": "2026-12-29T03:43:45Z",
    "keys_at_last": [
-    "DOTUSDT|2026-12-24T20:12:44Z|2026-12-25T08:51:45Z"
+    "LINKUSDT|2026-12-28T20:09:44Z|2026-12-29T03:43:45Z",
+    "SUIUSDT|2026-12-28T20:09:44Z|2026-12-29T03:43:45Z"
    ],
    "tier": "main",
-   "win_rate": 0.393,
-   "progress": "28/100",
+   "win_rate": 0.367,
+   "progress": "30/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
@@ -77,6 +78,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-29T01:25:08.584Z",
+ "generated": "2026-12-29T07:24:10.356Z",
  "ready_after": 100
 }

@@ -142,10 +142,11 @@ const SR_TOTAL = 44;
 // one number, and each entry point resets only its own market. Counts only what Cloudflare bills: a cached response
 // (cf-cache-status HIT) is not a subrequest.
 const SR_COUNT = new Map(); let SR_MKT = "shared";
-const srGet = (m) => SR_COUNT.get(m === undefined ? SR_MKT : m) || 0;
-const srReset = (m) => { SR_COUNT.set(m === undefined ? SR_MKT : m, 0); if (m !== undefined) SR_MKT = m; SR_FAIL = null; };
+function srGet(m) { return SR_COUNT.get(m === undefined ? SR_MKT : m) || 0; }
+function srReset(m) { const k = m === undefined ? SR_MKT : m; SR_COUNT.set(k, 0); if (m !== undefined) SR_MKT = m; SR_FAIL = null; }
 let SR_FAIL = null;
-{ const of = globalThis.fetch.bind(globalThis); globalThis.fetch = async (...a) => { let r; try { r = await of(...a); } catch (e) { SR_COUNT.set(SR_MKT, srGet() + 1); throw e; } const cs = r && r.headers && r.headers.get ? r.headers.get("cf-cache-status") : null; if (cs !== "HIT") SR_COUNT.set(SR_MKT, srGet() + 1); return r; }; }
+function srBillable(r) { const cs = r && r.headers && r.headers.get ? r.headers.get("cf-cache-status") : null; return cs !== "HIT"; }
+{ const of = globalThis.fetch.bind(globalThis); globalThis.fetch = async (...a) => { let r; try { r = await of(...a); } catch (e) { SR_COUNT.set(SR_MKT, srGet() + 1); throw e; } if (srBillable(r)) SR_COUNT.set(SR_MKT, srGet() + 1); return r; }; }
 
 async function llmChat(env, prompt, maxTokens, task, prefer) { // model routing per task: prefer = manual provider choice from the Telegram bot, tried first with the normal chain as fallback "chat"/"audit" (and default) = strongest first (Gemini, then Groq, OpenRouter); "fast" (news assessor, tagging, classification) = Groq first, Gemini only as fallback, so the free Gemini quota stays for chat. Handled model is logged via env.__route
   const errs = [];
@@ -284,4 +285,3 @@ function deskDue(desk, hour, now, triesMax, gapMs) { // one desk attempt at a ti
   const d = desk || {}; if (d.hour === hour) return false; if ((d.tries || 0) >= triesMax) return false; if (now - (d.lastTry || 0) < gapMs) return false; return true; }
 function llmCorr(dirs, prev) { // batch-mood monitor: flags batches that judge everything alike and switches to one call per candidate
   const st = Object.assign({ streak: 0, hist: [], single: false, switchedAt: null }, prev || {});
-  const d = (Array.isArray(dirs) ? dirs : []).filter(x => x === 0 || x === 1);

@@ -1179,7 +1179,10 @@ export class Bot {
     this.kc = this.kc || {}; const KC = this.kc[market] = this.kc[market] || {};
     let kf = 0; const kfn0 = fx ? fxKlines : klines; const kfn = async (sym, tf) => { const cur = Math.floor(now / TF_MS[tf]); const c = KC[sym + tf]; if (c && c.cur === cur) return c.kl; kf++; const kl = await kfn0(sym, tf); KC[sym + tf] = { cur, kl }; return kl; };
     out.news = { fresh: 0, cand: 0 };
-    if (!this.noAssess) { try { await this.assess(st, market, qs, now, nowIso, out, open, kfn, half); } catch (e) { out.assess_err = String(e).slice(0, 120); out.news.assess = "err:" + out.assess_err; } }
+    // cadence (owner 2026-12-29): 2 assess calls per market every 10 minutes, alternating halves, so all symbols are covered inside the window.
+    // The cron fires every minute, so without this gate a full cycle ran 2 calls per fire (measured 11:55Z) and the daily cap drained in hours.
+    const everyMs = (this.cfg && this.cfg.assess_every_min ? this.cfg.assess_every_min * 60000 : ASSESS_EVERY_MS); const gapMs = Math.max(60000, Math.floor(everyMs / 2));
+    if (!this.noAssess) { if (now - ((st.news && st.news.assess_at) || 0) < gapMs - 20000) { out.assess = "skip:too-soon"; } else { const nHalf = (st.news && st.news.assess_half === undefined) ? 0 : ((st.news.assess_half + 1) % 2); try { await this.assess(st, market, qs, now, nowIso, out, open, kfn, nHalf); } catch (e) { out.assess_err = String(e).slice(0, 120); out.news.assess = "err:" + out.assess_err; } } }
     out.kf = kf; out.sr = srGet(); if (SR_FAIL !== null) out.sr_fail_at = SR_FAIL;
     if (st.dirty) { delete st.dirty; st.meta.saved_at = now; await this.s.storage.put("st:" + market, st); }
     return out;

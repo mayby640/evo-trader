@@ -1,6 +1,6 @@
 import {Bot} from "./worker.mjs";
 import assert from "assert";
-const realFetch = globalThis.fetch;
+const realFetch = globalThis.fetch; const realNow = Date.now; let NOW = Date.parse("2026-12-29T12:00:00Z"); Date.now = () => NOW;
 let hits = 0;
 globalThis.fetch = async (u, o) => { const s = typeof u === "string" ? u : u.url || ""; if (/generativelanguage|api\.groq\.com|api\.cohere|api\.z\.ai|openrouter|models\.github|api\.mistral/.test(s)) { hits++; return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ symbols: [], market: { action: "hold" }, view_ar: "x" }) } }] }), { status: 200, headers: { "content-type": "application/json" } }); } return realFetch(u, o); };
 const store = new Map(); const clone = v => JSON.parse(JSON.stringify(v));
@@ -9,6 +9,7 @@ const b = new Bot(st, { GROQ_API_KEY: "x" });
 b.noAssess = true; await b.tick("crypto", "data");
 b.noAssess = false;
 const a0 = await b.assessStep("crypto", false);
+NOW += 5 * 60000; // cadence 2026-12-29: the two halves are 5 minutes apart (2 calls per market per 10 min)
 const a1 = await b.assessStep("crypto", true);
 const seen = [a0.news.assess_syms, a1.news.assess_syms];
 const halves = [a0.news.assess_half, a1.news.assess_half];
@@ -16,4 +17,4 @@ console.log(JSON.stringify({ halves, syms_per_half: seen, total: seen.reduce((x,
 assert.deepEqual(halves, ["A", "B"]);
 assert.equal(seen.reduce((x, y) => x + y, 0), 22, "both halves must cover all 22 crypto symbols in one cycle");
 assert(hits >= 2, "each half must reach the LLM");
-console.log("ASSESS BOTH HALVES OK");
+console.log("ASSESS BOTH HALVES OK"); globalThis.fetch = realFetch; Date.now = realNow;

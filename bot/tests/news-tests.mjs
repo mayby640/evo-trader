@@ -1,5 +1,5 @@
 const isLLM=u=>/generativelanguage|api\.groq\.com/.test(String(u));
-import {parseAiAlerts,parseRss,newsSymbols,newsBlocked,Bot,spreadStat,spreadBlockOk,xplGenome,xplLlmGenome,parseStudy,parseReview,signal} from "./worker.mjs"; import assert from "assert";
+import {parseAiAlerts,parseRss,newsSymbols,newsBlocked,Bot,spreadStat,spreadBlockOk,xplGenome,xplLlmGenome,parseStudy,parseReview,signal,NEWS_AI_DAILY_CAP} from "./worker.mjs"; import assert from "assert";
 // parsing
 const rss=`<rss><channel><item><title><![CDATA[Bitcoin exchange hacked, $100M stolen]]></title><pubDate>${new Date().toUTCString()}</pubDate></item><item><title>Routine weekly outlook</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`;
 const items=parseRss(rss); assert.equal(items.length,2); assert.equal(items[0].title,"Bitcoin exchange hacked, $100M stolen");
@@ -36,7 +36,7 @@ mockXml=`<rss><channel><item><title>Analyst expects calm week ahead</title><pubD
 // AI failure / garbage: no action, no crash
 mockXml=`<rss><channel><item><title>Exchange hacked ETH stolen</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`; aiAnswer="THROW"; st=store.get("st:crypto"); st.news.last=0; store.set("st:crypto",st); r=await b.tick("crypto"); assert.equal(aiCalls,2); assert(/^err/.test(r.news.ai)); st=store.get("st:crypto"); assert(!newsBlocked(st,"ETHUSDT",Date.now()));
 // daily cap
-st=store.get("st:crypto"); st.news.ai_calls=300; st.news.ai_day=new Date(Date.now()+2*3600000).toISOString().slice(0,10); st.news.last=0; mockXml=`<rss><channel><item><title>New SOL exploit drains funds</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`; store.set("st:crypto",st); r=await b.tick("crypto"); assert.equal(r.news.ai,"daily-cap"); assert.equal(aiCalls,2);
+st=store.get("st:crypto"); st.news.ai_calls=NEWS_AI_DAILY_CAP; st.news.ai_day=new Date(Date.now()+2*3600000).toISOString().slice(0,10); st.news.last=0; mockXml=`<rss><channel><item><title>New SOL exploit drains funds</title><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`; store.set("st:crypto",st); r=await b.tick("crypto"); assert.equal(r.news.ai,"daily-cap"); assert.equal(aiCalls,2);
 // manual close via control
 st=store.get("st:crypto"); const mp=Object.entries(st.accounts).flatMap(([tf,a])=>a.positions.map(p=>[tf,p.symbol]))[0];
 if(mp){ const before=Object.values(st.accounts).flatMap(a=>a.positions).length; await b.fetch(new Request(`https://do/control?market=crypto&action=close&tf=${mp[0]}&symbol=${mp[1]}`)); r=await b.tick("crypto"); st=store.get("st:crypto"); assert.equal(Object.values(st.accounts).flatMap(a=>a.positions).length,before-1); assert(Object.values(st.accounts).flatMap(a=>a.closed).some(t=>t.reason==="manual-close")); }
@@ -95,7 +95,7 @@ let bad=await b.fetch(new Request("https://do/control?market=crypto&action=close
     store.set("nimp:crypto",imp); mockXml="<rss><channel></channel></rss>"; reset(); ask('{"symbols":[],"market":{"action":"hold"},"view_ar":"x","items":[]}'); r=await b.tick("crypto"); mockPx=null; imp=store.get("nimp:crypto"); const rec=imp.src[it.src]; assert(rec&&rec.n===1&&rec.dir_n===1&&rec.dir_ok===1&&rec.moved_n===1,"measured: "+JSON.stringify(rec));
     const sm=store.get("st:crypto").news.src_summary.find(x=>x.src===it.src); assert(sm&&sm.n===1&&sm.acc_pct===100&&sm.w===0.3,"1 sample keeps prior weight"); assert(store.get("st:crypto").news.impact_recent.length>=1&&store.get("st:crypto").news.impact_recent[0].ok===true); }
   // daily cap shared
-  reset(); st=store.get("st:crypto"); st.news.ai_calls=300; store.set("st:crypto",st); const c0=aiCalls; r=await b.tick("crypto"); assert.equal(r.news.assess,"daily-cap"); assert.equal(aiCalls,c0);
+  reset(); st=store.get("st:crypto"); st.news.ai_calls=NEWS_AI_DAILY_CAP; store.set("st:crypto",st); const c0=aiCalls; r=await b.tick("crypto"); assert.equal(r.news.assess,"daily-cap"); assert.equal(aiCalls,c0);
   // spread gate + churn damping, code-enforced (user 2026-12-01 18:16): spread-based blocks need measured 3x typical + fast move; lifts of blocks younger than 1h are deferred; re-blocks within 1h of a lift need risk=high
   { st=store.get("st:crypto"); st.news.blocks={}; st.news.lift_cd={}; st.news.spr={ADAUSDT:{ema:10000,n:100}}; store.set("st:crypto",st); // absurd ema pins ADA's measured ratio far below 3x whatever the live quote
     reset(); ask('{"symbols":[{"s":"ADA","action":"block","risk":"medium","reason_ar":"سبريد واسع على الرمز"}],"market":{"action":"hold"},"view_ar":"x"}'); await b.tick("crypto"); st=store.get("st:crypto");

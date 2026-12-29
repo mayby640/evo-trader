@@ -330,6 +330,9 @@ const SR_SOFT = 45;
 // is skipped once the invocation is close to the platform's 50-subrequest ceiling, so entry candles, news, calendar and
 // position management always fit. Nothing about trading rules changes: only research work is deferred to a later tick.
 const SR_TOTAL = 44;
+// entry batching (owner request 2026-12-29): the entry stage re-invokes itself for the next batch of candidates
+// while anything is still deferred, so no entry candle waits for the next cycle. Hard bound: 1 pass + 3 repeats.
+const ENTRY_REPEATS_MAX = 6;
 // per-market subrequest counter (owner review 2026-12-29): crypto and forex each get their own budget instead of sharing
 // one number, and each entry point resets only its own market. Counts only what Cloudflare bills: a cached response
 // (cf-cache-status HIT) is not a subrequest.
@@ -1178,10 +1181,10 @@ export class Bot {
     if (st.dirty) { delete st.dirty; st.meta.saved_at = now; await this.s.storage.put("st:" + market, st); }
     return out;
   }
-  async tick(market, phase) {
+  async tick(market, phase, rep) {
     srReset(market);
     if (this.restoring) return { skipped: "restoring" };
-    if (this.busy[market]) return { skipped: "busy" }; this.busy[market] = true;
+    if (this.busy[market] && !(phase === "entry" && rep)) return { skipped: "busy" }; this.busy[market] = true; // an entry batch re-invocation runs inside the same busy window on purpose
     const t0 = Date.now(); const out = { market };
     try {
       const now = Date.now(), nowIso = iso(now);
@@ -1259,7 +1262,7 @@ export class Bot {
         for (const sym of syms) {
           const key = tf + ":" + sym; if (st.meta.last_candle[key] === cur) continue;
           if (first) { st.meta.last_candle[key] = cur; st.dirty = true; continue; } // start: do not mass-enter on old candles
-          if (tasks >= TASKS_PER_TICK) break;
+          if (tasks >= (phase === "entry" ? 200 : TASKS_PER_TICK)) break; // the entry stage is bounded by its subrequest budget, not by the per-tick task cap: batching covers the whole universe
           { const f0 = FILTER_TF[tf]; const miss = [sym + tf].concat(f0 === "self" ? [] : [sym + f0]).filter(k => { const t2 = k.slice(sym.length); return !cache[k] && !(KC[k] && KC[k].cur === Math.floor(now / TF_MS[t2])); }).length; if (kf + miss > KB || srGet() + miss > SR_SOFT) { out.starved = (out.starved || 0) + 1; out.deferred = (out.deferred || 0) + miss; continue; } } // out of subrequests: leave unmarked, next tick retries
           tasks++; st.meta.last_candle[key] = cur; st.dirty = true;
           if (now - cur > 240000 && tf === "5m") continue; // 5m: still read up to 4 min into the bar (was 3)
@@ -1294,7 +1297,17 @@ export class Bot {
         }
       }
       tmk("champ_entries");
-      if (phase === "entry") return finish("entry"); // stage 3 ends here: the training/shadow work belongs to stage 4
+      if (phase === "entry") { // stage 3: one batch per invocation; anything still deferred goes to the next bounded batch
+        const r0 = rep || 0; out.rep = r0;
+        // persist this batch before the next one starts, otherwise the repeat would load the pre-batch state and redo the same work
+        delete st.dirty; st.meta.saved_at = now; await this.s.storage.put("st:" + market, st);
+        if ((out.deferred || 0) > 0 && r0 < ENTRY_REPEATS_MAX) {
+          const url = "https://do/tick?market=" + market + "&phase=entry&rep=" + (r0 + 1);
+          try { const stub = (this.env && this.env.BOT && this.env.BOT.idFromName) ? this.env.BOT.get(this.env.BOT.idFromName("main")) : null; out.rep_next = stub ? await (await stub.fetch(url)).json() : await this.tick(market, "entry", r0 + 1); }
+          catch (e) { out.rep_err = String(e).slice(0, 100); }
+        } else if ((out.deferred || 0) > 0) out.rep_capped = 1;
+        return finish("entry");
+      }
       // 3) training accounts (all non-champion genomes), strictly separate from the real-trading state above
       let sh = null; try {
         sh = await this.loadSh(market);
@@ -1351,7 +1364,7 @@ export class Bot {
   }
   async fetch(req) {
     const u = new URL(req.url); const market = u.searchParams.get("market") || "crypto";
-    if (u.pathname === "/tick") { const prevNo = this.noAssess; const phase = u.searchParams.get("phase") || undefined; if (u.searchParams.get("noassess") || phase) this.noAssess = true; let r; try { r = await this.tick(market, phase); } finally { this.noAssess = prevNo; } await this.s.storage.put("last:" + market, { at: iso(Date.now()), r }); if (market === "crypto") { try { await this.maybeSnapshot(); } catch (e) {} } return Response.json(r); }
+    if (u.pathname === "/tick") { const prevNo = this.noAssess; const phase = u.searchParams.get("phase") || undefined; const rep = +(u.searchParams.get("rep") || 0); if (u.searchParams.get("noassess") || phase) this.noAssess = true; let r; try { r = await this.tick(market, phase, rep); } finally { this.noAssess = prevNo; } await this.s.storage.put("last:" + market, { at: iso(Date.now()), r }); if (market === "crypto") { try { await this.maybeSnapshot(); } catch (e) {} } return Response.json(r); }
     if (u.pathname === "/daily") return Response.json((await this.s.storage.get("daily:" + market)) || { none: true });
     if (u.pathname === "/snapshots") return Response.json(await this.snapList());
     if (u.pathname === "/snapraw") { const kv = this.env.SNAP; if (!kv) return new Response("no-kv", { status: 500 }); const ls = (await kv.list({ prefix: "snap:" })).keys.map(x => x.name).sort(); const id = ls[ls.length - 1]; if (!id) return new Response("none", { status: 404 }); const buf = await kv.get(id, "arrayBuffer"); return new Response(buf, { headers: { "content-type": "application/gzip", "x-snap-id": id } }); }

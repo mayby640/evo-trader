@@ -138,6 +138,9 @@ const SR_SOFT = 45;
 // is skipped once the invocation is close to the platform's 50-subrequest ceiling, so entry candles, news, calendar and
 // position management always fit. Nothing about trading rules changes: only research work is deferred to a later tick.
 const SR_TOTAL = 44;
+// entry batching (owner request 2026-12-29): the entry stage re-invokes itself for the next batch of candidates
+// while anything is still deferred, so no entry candle waits for the next cycle. Hard bound: 1 pass + 3 repeats.
+const ENTRY_REPEATS_MAX = 6;
 // per-market subrequest counter (owner review 2026-12-29): crypto and forex each get their own budget instead of sharing
 // one number, and each entry point resets only its own market. Counts only what Cloudflare bills: a cached response
 // (cf-cache-status HIT) is not a subrequest.
@@ -282,6 +285,3 @@ function parseLlmBatch(text, n) { // batched filter review: one entry per candid
     out[k] = { ok: ap, conf: Math.max(0, Math.min(1, Number(v.confidence) || 0)), reason: String(v.reason_ar || v.reason || "").slice(0, 200) }; }
   return out; }
 function deskDue(desk, hour, now, triesMax, gapMs) { // one desk attempt at a time: retries are spaced so a burst never burns the whole hour's budget against the same rate limit
-  const d = desk || {}; if (d.hour === hour) return false; if ((d.tries || 0) >= triesMax) return false; if (now - (d.lastTry || 0) < gapMs) return false; return true; }
-function llmCorr(dirs, prev) { // batch-mood monitor: flags batches that judge everything alike and switches to one call per candidate
-  const st = Object.assign({ streak: 0, hist: [], single: false, switchedAt: null }, prev || {});

@@ -1,0 +1,18 @@
+{
+ "day": "2026-12-29",
+ "steps": {
+  "gate": {
+   "ok": false,
+   "out": "GATE FAIL\nvol_breakout: never votes (always 0)\n"
+  }
+ },
+ "dry_run": false,
+ "proposal": {
+  "name": "vol_breakout",
+  "provider": "groq",
+  "rationale": "يستخدم هذا المؤشر استراتيجية الاختراق بناءً على متوسط المدى الحقيقي (ATR) لتحديد مستويات الدعم والمقاومة. كما يتطلب تأكيدًا بحجم تداول مرتفع مقارنة بمتوسط الحجم لتقليل الإشارات الزائفة.",
+  "code": "export default {\n  defaults: { vol_breakout_atr_period: 14, vol_breakout_atr_mult: 1.5, vol_breakout_vol_period: 20, vol_breakout_vol_mult: 2 },\n  bounds: {\n    vol_breakout_atr_period: [5, 30],\n    vol_breakout_atr_mult: [0.5, 3],\n    vol_breakout_vol_period: [5, 60],\n    vol_breakout_vol_mult: [1, 5]\n  },\n  vote(p, x, ind) {\n    const atr = ind.atr(x.h, x.l, x.c, p.vol_breakout_atr_period);\n    const volSma = ind.sma(x.v, p.vol_breakout_vol_period);\n    const lastClose = ind.last(x.c);\n    const lastHigh = ind.last(x.h);\n    const lastLow = ind.last(x.l);\n    const lastVol = ind.last(x.v);\n    if (atr === null || volSma === null || lastClose === null || lastVol === null) return 0;\n    const upLevel = lastClose + atr * p.vol_breakout_atr_mult;\n    const dnLevel = lastClose - atr * p.vol_breakout_atr_mult;\n    const volOk = lastVol > volSma * p.vol_breakout_vol_mult;\n    if (volOk && lastHigh > upLevel) return 1;\n    if (volOk && lastLow < dnLevel) return -1;\n    return 0;\n  }\n};"
+ },
+ "status": "rejected",
+ "why": "failed: gate"
+}

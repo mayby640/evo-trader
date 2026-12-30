@@ -1230,6 +1230,11 @@ export class Bot {
             } }
           for (const s2 of Object.values(sh0)) if (s2.acct.closed.length > 120) s2.acct.closed = s2.acct.closed.slice(-120);
           await this.saveSh(sh0, market); out.sh_sig = sig0; tmk("shadow_loop");
+          // the phased cycle returns right after this stage, so the shadow dashboard snapshot and the cycle counter must be written HERE:
+          // before this fix they lived only in the legacy full-tick tail, so /shadow froze at the last unphased tick (2026-12-29T04:14:45Z) and dashboard runs stopped moving.
+          this.evo = (st.change_log || []).slice(-30); this.llm = (st.meta || {}).llm_note || null; this.nextEvo = ((st.meta || {}).evo_at || 0) + EVOLVE_MS; this.champs = st.follows || {}; this.promos = st.promotions || {};
+          try { await this.s.storage.put("shdash:" + market, this.buildShDash(sh0, qs, now, nowIso, market)); } catch (e) { out.shdash_err = String(e).slice(0, 80); }
+          st.meta.ticks = (st.meta.ticks || 0) + 1; st.meta.last_run = nowIso; st.dirty = true;
         } catch (e) { out.sh_err = String(e).slice(0, 160); }
         return finish("shadow");
       }

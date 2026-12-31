@@ -25,9 +25,9 @@ for (const market of ["crypto", "forex"]) {
   for (const phase of ["exit", "data"]) { b.noAssess = true; phaseFetches = 0; const r = await b.tick(market, phase); seq.push({ phase, fetches: phaseFetches, sr: r.sr, tasks: r.tasks || 0, deferred: r.deferred || 0, kerr: r.kerr || null }); }
   b.noAssess = false; phaseFetches = 0; const a = await b.assessStep(market);
   seq.push({ phase: "assess", fetches: phaseFetches, sr: a.sr, kf: a.kf, assess: a.news && a.news.assess, err: a.assess_err || null });
-  for (const phase of ["entry", "shadow"]) { b.noAssess = true; phaseFetches = 0; const r = await b.tick(market, phase); seq.push({ phase, fetches: phaseFetches, sr: r.sr, tasks: r.tasks || 0, deferred: r.deferred || 0, kerr: r.kerr || null }); }
+  for (const phase of ["entry", "shadow", "rest"]) { b.noAssess = true; phaseFetches = 0; const r = await b.tick(market, phase); seq.push({ phase, fetches: phaseFetches, sr: r.sr, tasks: r.tasks || 0, deferred: r.deferred || 0, kerr: r.kerr || null, opened: (r.opened || []).length, xpl_deferred: r.xpl_deferred || 0, xpl_err: r.xpl_err || null }); }
   const st = store.get("st:" + market);
-  rows.push({ market, seq, state_saved: !!st, assess_at: !!(st && st.news && st.news.assess_at) });
+  rows.push({ market, seq, state_saved: !!st, assess_at: !!(st && st.news && st.news.assess_at), xpl_cycle: st && st.xpl ? (st.xpl.last_cycle || 0) : 0, ticks: st && st.meta ? (st.meta.ticks || 0) : 0 });
 }
 console.log(JSON.stringify(rows, null, 1));
 for (const r of rows) {
@@ -36,6 +36,11 @@ for (const r of rows) {
   const as = r.seq.find(x => x.phase === "assess");
   assert(as && String(as.assess).startsWith("ok"), r.market + ": assess must succeed, got " + (as && as.assess));
   for (const st of r.seq) { assert(!st.kerr, r.market + "/" + st.phase + ": no kerr"); assert((st.fetches || 0) <= 50, r.market + "/" + st.phase + ": stage stayed inside 50 fetches, got " + st.fetches); }
+  const rs = r.seq.find(x => x.phase === "rest");
+  assert(rs, r.market + ": the rest stage must run (evolve/explorer/study/posmon live there)");
+  assert.equal(rs.opened, 0, r.market + ": the rest stage must never open champion trades");
+  assert.equal(rs.xpl_deferred, 0, r.market + ": the explorer must get its turn in the rest stage");
+  assert(r.xpl_cycle > 0, r.market + ": the explorer must record a cycle, got " + r.xpl_cycle);
 }
 assert(llmHits >= 2, "both markets reach the LLM");
 console.log("FOURPHASE TESTS OK");

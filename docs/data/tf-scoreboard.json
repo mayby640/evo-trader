@@ -47,36 +47,36 @@
   },
   "4h": {
    "wins": 12,
-   "losses": 20,
-   "trades": 32,
-   "net_pct": 19.347,
-   "last_closed": "2026-12-30T14:16:45Z",
+   "losses": 24,
+   "trades": 36,
+   "net_pct": 6.459,
+   "last_closed": "2026-12-31T00:57:45Z",
    "keys_at_last": [
-    "AVAXUSDT|2026-12-28T20:09:44Z|2026-12-30T14:16:45Z"
+    "XRPUSDT|2026-12-30T16:01:05Z|2026-12-31T00:57:45Z"
    ],
    "tier": "main",
-   "win_rate": 0.375,
-   "progress": "32/100",
+   "win_rate": 0.333,
+   "progress": "36/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
   "1d": {
    "wins": 5,
-   "losses": 3,
-   "trades": 8,
-   "net_pct": 48.11,
-   "last_closed": "2026-12-27T04:50:45Z",
+   "losses": 4,
+   "trades": 9,
+   "net_pct": 34.484,
+   "last_closed": "2026-12-30T20:42:44Z",
    "keys_at_last": [
-    "BTCUSDT|2026-12-18T00:09:45Z|2026-12-27T04:50:45Z"
+    "NEARUSDT|2026-12-26T00:08:44Z|2026-12-30T20:42:44Z"
    ],
    "tier": "main",
-   "win_rate": 0.625,
-   "progress": "8/100",
+   "win_rate": 0.556,
+   "progress": "9/100",
    "champion_gate": "weak",
    "status": "جمع بيانات"
   }
  },
  "real_money_ready": false,
- "generated": "2026-12-30T20:14:07.790Z",
+ "generated": "2026-12-31T01:29:23.019Z",
  "ready_after": 100
 }

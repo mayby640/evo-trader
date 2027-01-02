@@ -402,6 +402,7 @@ function parseYahoo(j) { const r = j.chart.result[0], ts = r.timestamp || [], q 
 const FXQ_TTL_MS = 60000, FX_COOL_MS = 300000;
 const FX_COOL = {};   // symbol -> cool-until ms: quotes and candles share one cooldown so a throttled pair is not hammered
 const FXKC = {};      // symbol+tf -> last good candle series (the fallback when Yahoo answers 429)
+let FXQLAST = { at: null, want: 0, got: 0, asked: 0, err: null }; // last quote sweep, surfaced in /status for the 429 watch
 async function fxSpark(syms) { const out = {}; if (!syms || !syms.length) return out;
   const j = await jget("https://query1.finance.yahoo.com/v8/finance/spark?symbols=" + syms.map(encodeURIComponent).join(",") + "&range=1d&interval=1m");
   for (const sym of syms) { const r = j && j[sym]; if (!r) continue;
@@ -422,10 +423,11 @@ async function fxQuotes(syms, now, storage) { // one spark request for every pai
   const q0 = c.q || {}, cool = c.cool || {}; const out = {}, need = [];
   for (const sy of want) { if (q0[sy] && now - (c.at || 0) < FXQ_TTL_MS) out[sy] = q0[sy]; else if ((cool[sy] || 0) > now || (FX_COOL[sy] || 0) > now) { /* cooled: no quote at all, never an invented price */ } else need.push(sy); }
   if (need.length) { let got = {};
-    try { got = await fxSpark(need); } catch (e) { for (const sy of need) { cool[sy] = now + FX_COOL_MS; FX_COOL[sy] = now + FX_COOL_MS; } }
+    try { got = await fxSpark(need); FXQLAST.err = Object.keys(got).length ? null : "spark-empty"; } catch (e) { FXQLAST.err = String(e).slice(0, 90); for (const sy of need) { cool[sy] = now + FX_COOL_MS; FX_COOL[sy] = now + FX_COOL_MS; } }
     for (const sy of need) { if (got[sy]) { out[sy] = got[sy]; delete cool[sy]; FX_COOL[sy] = 0; } else if (!((cool[sy] || 0) > now)) { cool[sy] = now + FX_COOL_MS; FX_COOL[sy] = now + FX_COOL_MS; } }
     Object.assign(q0, got); c.q = q0; c.cool = cool; c.at = now; if (storage) { try { await storage.put("fxq2", c); } catch (e) {} } }
   for (const sy of Object.keys(out)) { const q = Object.assign({}, out[sy]); q.stale = !q.ts || now - q.ts > 1200000; out[sy] = q; }
+  FXQLAST = { at: new Date(now).toISOString(), want: want.length, got: Object.keys(out).length, asked: need.length, err: FXQLAST.err && need.length ? FXQLAST.err : (need.length ? null : FXQLAST.err) }; // diagnostics for /status: how many pairs this sweep priced and what Yahoo said
   return out; }
 async function quotes(syms) {
   const out = {};
@@ -1228,7 +1230,7 @@ export class Bot {
       try { await this.genomes(st, market, now); } catch (e) { out.genome_err = String(e); }
       const fx = market === "forex"; const syms = fx ? FOREX_SYMBOLS : CRYPTO_SYMBOLS; const open = marketOpen(market, now); out.market_open = open; const llmCand = [];
       let qs;
-      if (fx) { qs = await this.fxq(syms, now); }
+      if (fx) { qs = await this.fxq(syms, now); out.qs = FXQLAST; }
       else qs = await quotes(syms);
       this.kc = this.kc || {}; const KC = this.kc[market] = this.kc[market] || {};
       let kf = 0; const KB = 52 - (fx ? syms.length : 1) - 12; const kfn0 = fx ? fxKlines : klines; const kfn = async (sym, tf) => { const cur = Math.floor(now / TF_MS[tf]); const c = KC[sym + tf]; if (c && c.cur === cur) return c.kl; kf++; const kl = await kfn0(sym, tf); if (!(kl && kl.__stale)) KC[sym + tf] = { cur, kl }; return kl; }; const canFetch = n => kf + n <= KB;

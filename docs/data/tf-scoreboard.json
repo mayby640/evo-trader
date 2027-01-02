@@ -32,16 +32,16 @@
   },
   "1h": {
    "wins": 2,
-   "losses": 3,
-   "trades": 5,
-   "net_pct": -0.884,
-   "last_closed": "2026-12-31T07:12:44Z",
+   "losses": 4,
+   "trades": 6,
+   "net_pct": -2.635,
+   "last_closed": "2027-01-02T05:27:45Z",
    "keys_at_last": [
-    "LINKUSDT|2026-12-31T01:01:11Z|2026-12-31T07:12:44Z"
+    "ETHUSDT|2027-01-02T01:00:51Z|2027-01-02T05:27:45Z"
    ],
    "tier": "main",
-   "win_rate": 0.4,
-   "progress": "5/100",
+   "win_rate": 0.333,
+   "progress": "6/100",
    "champion_gate": "fail",
    "status": "جمع بيانات"
   },
@@ -77,6 +77,6 @@
   }
  },
  "real_money_ready": false,
- "generated": "2027-01-02T01:22:57.933Z",
+ "generated": "2027-01-02T07:16:31.832Z",
  "ready_after": 100
 }

@@ -1,7 +1,7 @@
 // Owner-approved 2026-12-29 final design: the cycle runs as four separate invocations, each with its own
 // 50-subrequest budget: (1) exits + assessment candles, (2) news + calendar + funding, (3) entries,
 // (4) shadow training. This drives that exact sequence and checks each stage stays inside the budget.
-import {Bot} from "./worker.mjs";
+import {Bot, marketOpen} from "./worker.mjs";
 import assert from "assert";
 const realFetch = globalThis.fetch;
 let llmHits = 0, phaseFetches = 0;
@@ -32,9 +32,14 @@ for (const market of ["crypto", "forex"]) {
 console.log(JSON.stringify(rows, null, 1));
 for (const r of rows) {
   assert(r.state_saved, r.market + ": state must persist between stages");
-  assert(r.assess_at, r.market + ": the assessor must record an assessment");
   const as = r.seq.find(x => x.phase === "assess");
-  assert(as && String(as.assess).startsWith("ok"), r.market + ": assess must succeed, got " + (as && as.assess));
+  if (r.market === "forex" && !marketOpen("forex", Date.now())) {
+    // weekend: the assessor deliberately skips a closed forex market, so there is nothing to record (this check used to fail every Saturday/Sunday)
+    assert(String(as && as.assess).startsWith("skip:market-closed"), "forex closed: the assessor must skip, got " + (as && as.assess));
+  } else {
+    assert(r.assess_at, r.market + ": the assessor must record an assessment");
+    assert(as && String(as.assess).startsWith("ok"), r.market + ": assess must succeed, got " + (as && as.assess));
+  }
   for (const st of r.seq) { assert(!st.kerr, r.market + "/" + st.phase + ": no kerr"); assert((st.fetches || 0) <= 50, r.market + "/" + st.phase + ": stage stayed inside 50 fetches, got " + st.fetches); }
   const rs = r.seq.find(x => x.phase === "rest");
   assert(rs, r.market + ": the rest stage must run (evolve/explorer/study/posmon live there)");
@@ -42,5 +47,5 @@ for (const r of rows) {
   assert.equal(rs.xpl_deferred, 0, r.market + ": the explorer must get its turn in the rest stage");
   assert(r.xpl_cycle > 0, r.market + ": the explorer must record a cycle, got " + r.xpl_cycle);
 }
-assert(llmHits >= 2, "both markets reach the LLM");
+assert(llmHits >= (marketOpen("forex", Date.now()) ? 2 : 1), "every open market reaches the LLM (a closed forex market skips the assessor)");
 console.log("FOURPHASE TESTS OK");

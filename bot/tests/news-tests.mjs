@@ -118,7 +118,7 @@ import {llmChat} from "./worker.mjs"; const calls=[];
 globalThis.fetch=async(u,o)=>{ calls.push(String(u)); if(String(u).includes("groq")) return new Response(JSON.stringify({choices:[{message:{content:"{\"alerts\":[]}"}}]}),{status:200}); return new Response("no",{status:401}); };
 let c=await llmChat({GROQ_API_KEY:"k",GEMINI_API_KEY:"g"},"p",50); assert.equal(c.provider,"groq"); assert(!calls.some(x=>x.includes("openrouter"))); assert(calls[0].includes("googleapis"));
 calls.length=0; c=await llmChat({},"p",50).catch(e=>e); assert(String(c).includes("all providers failed")); assert.equal(calls.length,0);
-c=await llmChat({AI:{run:async()=>({response:"hi"})}},"p",50); assert.equal(c.provider,"workers-ai");
+c=await llmChat({AI:{run:async()=>({response:"hi"})}},"p",50).catch(e=>e); assert(String(c).includes("all providers failed"),"workers-ai removed from the chain (owner 2026-01-02): an AI binding alone is no longer a provider");
 calls.length=0; c=await llmChat({GROQ_API_KEY:"k",GEMINI_API_KEY:"g"},"p",50,"chat","gemini"); assert.equal(c.provider,"groq"); assert(calls[0].includes("googleapis")); // manual choice tried first, normal chain still catches the failure
 calls.length=0; c=await llmChat({GROQ_API_KEY:"k",GEMINI_API_KEY:"g"},"p",50,"chat","groq"); assert.equal(c.provider,"groq"); assert(calls[0].includes("groq")); // manual choice honored
 calls.length=0; c=await llmChat({GROQ_API_KEY:"k",GEMINI_API_KEY:"g"},"p",50,"chat","nosuch"); assert.equal(c.provider,"groq"); assert(calls[0].includes("googleapis")); // unknown choice ignored, normal chain

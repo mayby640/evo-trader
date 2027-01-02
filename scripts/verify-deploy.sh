@@ -10,7 +10,7 @@ BUILD=${1:-/tmp/verify-build.js}
 [ -f "$TOK" ] || { echo "NO_TOKEN_FILE: $TOK"; exit 3; }
 node scripts/build.mjs "$BUILD" >/dev/null || { echo "BUILD_FAILED"; exit 4; }
 curl -s -H "Authorization: Bearer $(tr -d '\r\n' < "$TOK")" \
-  "https://api.cloudflare.com/client/v4/accounts/$A/workers/scripts/evo-cfbot/content/v2" -o /tmp/verify-live.bin || { echo "DOWNLOAD_FAILED"; exit 5; }
+  "https://api.cloudflare.com/client/v4/accounts/$A/workers/scripts/evo-cfbot/content/v2?cb=$(date +%s)" -o /tmp/verify-live.bin || { echo "DOWNLOAD_FAILED"; exit 5; }
 python3 - "$BUILD" <<'PY'
 import re, sys, hashlib
 raw = open('/tmp/verify-live.bin','rb').read()
